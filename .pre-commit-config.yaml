@@ -1,4 +1,5 @@
-# Requires the Infisical CLI on PATH (see docs/SETUP.md). Scanning is local: no login needed.
+# Requires the Infisical CLI and uv on PATH (see docs/SETUP.md). Install with `make setup`.
+# Ruff runs through `uv run`, so hooks use the exact version pinned in uv.lock (no drift with CI).
 repos:
   - repo: local
     hooks:
@@ -7,6 +8,20 @@ repos:
         entry: infisical scan git-changes --staged --redact --verbose
         language: system
         pass_filenames: false
+        stages: [pre-commit]
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+        stages: [pre-commit]
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
         stages: [pre-commit]
   - repo: local
     hooks:
