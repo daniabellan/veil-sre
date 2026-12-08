@@ -1,0 +1,40 @@
+# Environment-agnostic values. Environment overrides live in values-<env>.yaml.
+# One collector per node: tails pod logs and receives OTLP from workloads.
+# Workloads send OTLP to otel-collector.observability.svc:4317 (gRPC) or :4318 (HTTP).
+fullnameOverride: otel-collector
+mode: daemonset
+
+image:
+  repository: otel/opentelemetry-collector-k8s
+
+presets:
+  logsCollection:
+    enabled: true
+  kubernetesAttributes:
+    enabled: true
+
+service:
+  enabled: true
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+  exporters:
+    otlp_grpc/tempo:
+      endpoint: tempo.observability.svc:4317
+      tls:
+        insecure: true
+    otlp_http/loki:
+      endpoint: http://loki.observability.svc:3100/otlp
+    otlp_http/prometheus:
+      endpoint: http://kps-prometheus.observability.svc:9090/api/v1/otlp
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        exporters: [otlp_grpc/tempo]
+      logs:
+        exporters: [otlp_http/loki]
+      metrics:
+        exporters: [otlp_http/prometheus]
