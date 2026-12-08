@@ -1,0 +1,10 @@
+# Requires the Infisical CLI on PATH (see docs/SETUP.md). Scanning is local: no login needed.
+repos:
+  - repo: local
+    hooks:
+      - id: infisical-scan
+        name: infisical scan (staged changes)
+        entry: infisical scan git-changes --staged --redact --verbose
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
