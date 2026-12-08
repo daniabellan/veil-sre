@@ -8,3 +8,16 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-commit]
+  - repo: local
+    hooks:
+      - id: block-internal-files
+        name: Block files marked as internal
+        language: pygrep
+        entry: "INTERNAL-DO-NOT-PUBLISH"
+        types: [text]
+        exclude: ^\.pre-commit-config\.yaml$
+      - id: block-private-terms
+        name: Block private terms
+        language: script
+        entry: scripts/check_blocked_terms.sh
+        types: [text]
