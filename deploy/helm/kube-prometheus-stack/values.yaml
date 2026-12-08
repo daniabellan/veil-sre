@@ -1,0 +1,53 @@
+# Environment-agnostic values. Environment overrides live in values-<env>.yaml.
+fullnameOverride: kps
+
+# Veil investigates incidents on demand; it does not page anyone. No Alertmanager for now.
+alertmanager:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Metrics from the OpenTelemetry Collector arrive over OTLP (/api/v1/otlp/v1/metrics).
+    enableOTLPReceiver: true
+    otlp:
+      # Keep Kubernetes context as labels so metrics can be filtered by namespace/pod.
+      promoteResourceAttributes:
+        - k8s.namespace.name
+        - k8s.pod.name
+        - k8s.container.name
+        - k8s.deployment.name
+    # Select ServiceMonitors/PodMonitors from every release, not only this one.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+grafana:
+  # Datasources as code. Prometheus is provisioned by the chart with uid "prometheus".
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.observability.svc:3100
+      access: proxy
+      jsonData:
+        # OTLP logs keep the trace id as structured metadata: link it to Tempo.
+        derivedFields:
+          - name: TraceID
+            matcherType: label
+            matcherRegex: trace_id
+            datasourceUid: tempo
+            url: "$${__value.raw}"
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      url: http://tempo.observability.svc:3200
+      access: proxy
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          filterByTraceID: true
+          spanStartTimeShift: "-5m"
+          spanEndTimeShift: "5m"
+        tracesToMetrics:
+          datasourceUid: prometheus
+        nodeGraph:
+          enabled: true

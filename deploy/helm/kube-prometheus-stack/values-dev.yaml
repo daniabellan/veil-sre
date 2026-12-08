@@ -1,0 +1,26 @@
+# Development (kind) overrides.
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+
+grafana:
+  # Local-only cluster reached through kubectl port-forward on 127.0.0.1:
+  # anonymous admin avoids managing a password. Never use this outside kind.
+  grafana.ini:
+    auth:
+      disable_login_form: true
+    auth.anonymous:
+      enabled: true
+      org_role: Admin
+
+# In kind, these control-plane components only listen on localhost inside the node,
+# so their scrape targets would always be down.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

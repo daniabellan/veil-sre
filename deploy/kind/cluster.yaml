@@ -1,0 +1,8 @@
+# kind cluster for local development (context: kind-veil).
+# Node image pinned by digest: it is kind v0.33.0's default image for Kubernetes v1.37.0.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: veil
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
