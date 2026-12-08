@@ -7,6 +7,10 @@ frontier model. Fixes are proposed as pull requests to the GitOps repo, never ap
 The full plan lives outside this repo. What matters here: evaluation first, read-only agent,
 human in the loop, measurable privacy (canary leaks must be 0).
 
+## Language
+- Everything in this repo is written in English: code, comments, docs, commit messages, PRs and issues.
+- Always reply to the user in the language they write in.
+
 ## Environment
 - Development: WSL2 distro `veil` on the RTX 4090 PC. Kubernetes with kind (context `kind-veil`).
 - vLLM runs outside the cluster during development. The T1 model must fit in 10 GB
