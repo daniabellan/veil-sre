@@ -28,7 +28,7 @@ In Docker Desktop → Settings → Resources → WSL integration, keep `veil` **
 ## 2. Tools inside `veil`
 - Docker Engine (official Ubuntu guide) + NVIDIA Container Toolkit. Check `nvidia-smi` and a CUDA container with `--gpus all`.
 - kubectl, helm, kind.
-- uv, then `uv python install 3.12` and `uv tool install pre-commit`.
+- uv, then `uv python install 3.12`. Project tools (ruff, mypy, pytest, pre-commit) come from `uv.lock` via `make setup`.
 - Infisical CLI (see section 4).
 - gh (GitHub CLI).
 - Claude Code (official installer).
@@ -68,7 +68,7 @@ default environment. Login sessions stay in `~/.infisical` and the OS keyring, n
    infisical run -- make eval
    ```
    Do not export secrets to `.env` files or print them.
-4. `pre-commit install`. The `infisical-scan` hook scans staged changes and blocks the commit if it
+4. `make setup` installs the pre-commit hooks. The `infisical-scan` hook scans staged changes and blocks the commit if it
    finds a secret (output is redacted). Scanning is local and needs no login.
 
 ## 5. Orca

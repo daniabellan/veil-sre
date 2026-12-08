@@ -1,0 +1,42 @@
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+
+UV ?= uv
+
+.PHONY: help setup check lint format typecheck test cluster-up cluster-down eval
+
+help: ## Show available targets
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+setup: ## Install dependencies with uv and the pre-commit hooks
+	$(UV) sync --locked
+	$(UV) run pre-commit install
+
+check: lint typecheck test ## Run ruff, mypy --strict and pytest (run before every PR)
+
+lint: ## Lint and check formatting with ruff
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+
+format: ## Auto-fix lint issues and format the code
+	$(UV) run ruff check --fix .
+	$(UV) run ruff format .
+
+typecheck: ## Type-check with mypy --strict
+	$(UV) run mypy
+
+test: ## Run the test suite
+	$(UV) run pytest
+
+cluster-up: ## Create the kind cluster with the observability stack (F1-02)
+	@echo "cluster-up is not implemented yet: see issue F1-02 (kind cluster + observability stack)." >&2
+	@exit 1
+
+cluster-down: ## Destroy the kind cluster (F1-02)
+	@echo "cluster-down is not implemented yet: see issue F1-02 (kind cluster + observability stack)." >&2
+	@exit 1
+
+eval: ## Run the evaluation harness and write results to results/ (F1-08)
+	@echo "eval is not implemented yet: see issue F1-08 (evaluation harness and baseline)." >&2
+	@exit 1
