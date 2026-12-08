@@ -1,0 +1,63 @@
+# Development setup
+
+One-time setup of the development machine: Windows + WSL2 with an RTX 4090.
+The home server is the deployment target from Phase 5 and is not covered here.
+
+## 1. Dedicated WSL distro (PowerShell)
+```powershell
+wsl --update
+wsl --install Ubuntu-24.04 --name veil
+```
+If your WSL version does not accept `--name`, import the official Ubuntu WSL image with `wsl --import veil <dir> <image>`.
+
+Inside the distro, create `/etc/wsl.conf`:
+```ini
+[boot]
+systemd=true
+
+[interop]
+enabled=false
+appendWindowsPath=false
+
+[user]
+default=<your_user>
+```
+Then `wsl --terminate veil` and open it again. Windows programs can no longer be launched from the distro: that is intended.
+In Docker Desktop → Settings → Resources → WSL integration, keep `veil` **disabled**.
+
+## 2. Tools inside `veil`
+- Docker Engine (official Ubuntu guide) + NVIDIA Container Toolkit. Check `nvidia-smi` and a CUDA container with `--gpus all`.
+- kubectl, helm, kind.
+- uv, then `uv python install 3.12` and `uv tool install pre-commit`.
+- gh (GitHub CLI).
+- Claude Code (official installer).
+
+## 3. GitHub
+1. Create the repo from the web UI with your normal session: public, Apache-2.0, Python `.gitignore`.
+2. Create a fine-grained token restricted to this repo only:
+   - Contents, Pull requests, Issues: read and write.
+   - Workflows: read and write while CI is being set up, then read-only.
+   - Expiration: 90 days.
+3. Authenticate inside the distro:
+   ```bash
+   gh auth login --with-token < token.txt && rm token.txt
+   gh auth setup-git
+   git config --global user.name "<name>"
+   git config --global user.email "<id>+<user>@users.noreply.github.com"
+   ```
+4. Clone into `~/code/veil-sre`, copy this starter kit into the repo root, commit and push to `main`.
+5. Protect `main` with a ruleset: pull request required, force pushes blocked. Add required status checks once CI exists.
+6. Create the Phase 1 issues: `bash scripts/create_f1_issues.sh`.
+
+## 4. Orca
+1. Install Orca on Windows and try opening the repo inside the `veil` distro directly.
+2. If it cannot, connect over SSH to the distro:
+   - Install `openssh-server` inside `veil`.
+   - In `sshd_config`: `ListenAddress 127.0.0.1`, `Port 2223`, `PasswordAuthentication no`.
+   - Create a new ED25519 key only for this and add it to `~/.ssh/authorized_keys` in the distro.
+   - Add the host in Orca: `<user>@localhost`, port 2223.
+3. Agent: Claude Code. Max 2 worktrees in parallel.
+
+## 5. Check before trusting
+- `.claude/settings.json`: verify the syntax for absolute paths (`//mnt/c/**`) and command prefixes (`Bash(...:*)`) against the Claude Code permissions documentation.
+- vLLM for the T1 model: always run with `--gpu-memory-utilization 0.4` and the same max context as the 10 GB production GPU, so results transfer.

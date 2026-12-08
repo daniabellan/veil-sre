@@ -1,0 +1,48 @@
+# Veil — private-by-default AI SRE agent
+
+Veil investigates infrastructure incidents in Kubernetes and explains them in plain language.
+A local model (privacy gate) pseudonymizes and compresses all telemetry before any call to a
+frontier model. Fixes are proposed as pull requests to the GitOps repo, never applied directly.
+
+The full plan lives outside this repo. What matters here: evaluation first, read-only agent,
+human in the loop, measurable privacy (canary leaks must be 0).
+
+## Environment
+- Development: WSL2 distro `veil` on the RTX 4090 PC. Kubernetes with kind (context `kind-veil`).
+- vLLM runs outside the cluster during development. The T1 model must fit in 10 GB
+  (`--gpu-memory-utilization 0.4`, same max context as the RTX 3080 server).
+- The home server is the future deployment target. Do not connect to it.
+
+## Commands
+- `make setup` — install dependencies with uv and pre-commit hooks
+- `make check` — ruff, mypy --strict, pytest (run before every PR)
+- `make cluster-up` / `make cluster-down` — reproducible kind cluster with the observability stack
+- `make eval` — run the evaluation harness and write results to `results/`
+
+## Manual zones (human-written first)
+Do NOT create or modify files under these paths unless the human explicitly asks in the
+current session. You may write tests for them and propose changes in the PR description.
+- `src/veil/agent/loop.py` — the agent loop
+- `src/veil/router/` — routing policy
+- `src/veil/gate/detectors/` — deterministic secret and PII detectors
+- `src/veil/eval/metrics/` — evaluation metrics
+
+## Hard rules
+- Agent tools are read-only. Never implement a tool that reads Kubernetes Secrets.
+- Only use the kube context `kind-veil`. Never run apply/delete/patch against any other context.
+- Never expose the fault injector, flagd or feature-flag span attributes to agent tools
+  (anti-cheating). Never change scenarios or oracles in the same PR as the system under test.
+- Never read `.env*` files or print API keys. Tests must not call real model providers: mock them.
+- Synthetic data only. No references to any employer, past or present.
+- Do not add agent frameworks (LangChain, LangGraph, PydanticAI…) to the agent loop.
+
+## Code style
+- Python 3.12, uv, hexagonal architecture: `domain/`, `ports/`, `adapters/`, plus `agent/`, `gate/`, `router/`, `eval/`.
+- Strict typing (mypy --strict). Pydantic v2 contracts at every boundary (tool I/O, model I/O, eval records).
+- Tests: unit for domain and gate, integration against kind, e2e via `make eval`.
+- Every model call is traced with OpenTelemetry (GenAI semantic conventions) and records tokens, cost and route.
+
+## Workflow
+- One GitHub issue → one worktree/branch → one PR. Never push to `main`.
+- Conventional Commits. Keep PRs small. Explain trade-offs in the PR description.
+- If a task touches a manual zone or a hard rule, stop and ask.
