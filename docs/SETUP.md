@@ -29,6 +29,7 @@ In Docker Desktop → Settings → Resources → WSL integration, keep `veil` **
 - Docker Engine (official Ubuntu guide) + NVIDIA Container Toolkit. Check `nvidia-smi` and a CUDA container with `--gpus all`.
 - kubectl, helm, kind.
 - uv, then `uv python install 3.12` and `uv tool install pre-commit`.
+- Infisical CLI (see section 4).
 - gh (GitHub CLI).
 - Claude Code (official installer).
 
@@ -49,7 +50,28 @@ In Docker Desktop → Settings → Resources → WSL integration, keep `veil` **
 5. Protect `main` with a ruleset: pull request required, force pushes blocked. Add required status checks once CI exists.
 6. Create the Phase 1 issues: `bash scripts/create_f1_issues.sh`.
 
-## 4. Orca
+## 4. Infisical (secrets)
+Development secrets (model provider keys, etc.) live in Infisical (US cloud), environment `local`.
+The repo is linked to the project through `.infisical.yaml`, which only holds the project ID and the
+default environment. Login sessions stay in `~/.infisical` and the OS keyring, never in the repo.
+
+1. Install the Infisical CLI inside `veil` (official Linux guide).
+2. Log in to the US instance (opens the browser):
+   ```bash
+   infisical login --domain=https://app.infisical.com/api
+   infisical profile current   # should show the project from .infisical.yaml and environment `local`
+   ```
+   If you also have a profile on another instance (e.g. EU), make the US one the default with
+   `infisical profile use <name>`, or bind it to this directory with `infisical profile bind`.
+3. Inject secrets as environment variables instead of writing them to disk:
+   ```bash
+   infisical run -- make eval
+   ```
+   Do not export secrets to `.env` files or print them.
+4. `pre-commit install`. The `infisical-scan` hook scans staged changes and blocks the commit if it
+   finds a secret (output is redacted). Scanning is local and needs no login.
+
+## 5. Orca
 1. Install Orca on Windows and try opening the repo inside the `veil` distro directly.
 2. If it cannot, connect over SSH to the distro:
    - Install `openssh-server` inside `veil`.
@@ -58,6 +80,6 @@ In Docker Desktop → Settings → Resources → WSL integration, keep `veil` **
    - Add the host in Orca: `<user>@localhost`, port 2223.
 3. Agent: Claude Code. Max 2 worktrees in parallel.
 
-## 5. Check before trusting
+## 6. Check before trusting
 - `.claude/settings.json`: verify the syntax for absolute paths (`//mnt/c/**`) and command prefixes (`Bash(...:*)`) against the Claude Code permissions documentation.
 - vLLM for the T1 model: always run with `--gpu-memory-utilization 0.4` and the same max context as the 10 GB production GPU, so results transfer.

@@ -1,0 +1,5 @@
+version: 1
+general: {}
+secrets-management:
+    project-id: f2386818-80d3-42f6-b6cb-2c4961e6e09d
+    default-environment: local
