@@ -45,11 +45,25 @@ require() {
 
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "${CLUSTER}"; }
 
+# flagd's second flag source (see deploy/helm/opentelemetry-demo/values.yaml). Created empty
+# only if missing, and annotated so that Helm keeps it when an older release that owned it
+# is upgraded: its content belongs to veil-inject and must survive reinstalls.
+ensure_flag_overrides() {
+  k create namespace "${DEMO_NAMESPACE}" --dry-run=client -o yaml | k apply -f - >/dev/null
+  if ! k -n "${DEMO_NAMESPACE}" get configmap flagd-overrides >/dev/null 2>&1; then
+    k -n "${DEMO_NAMESPACE}" create configmap flagd-overrides --from-literal=flags.json='{"flags": {}}'
+  fi
+  k -n "${DEMO_NAMESPACE}" annotate --overwrite configmap flagd-overrides \
+    helm.sh/resource-policy=keep >/dev/null
+}
+
 # Install or upgrade one pinned chart ("release|chart|repository|version") into a namespace,
 # with its environment-agnostic values plus the current environment's overrides.
+# Extra arguments are passed to helm.
 helm_install() {
   local namespace=$1 release chart repo version values_dir
   IFS='|' read -r release chart repo version <<<"$2"
+  shift 2
   values_dir="${HELM_DIR}/${chart}"
   k create namespace "${namespace}" --dry-run=client -o yaml | k apply -f - >/dev/null
   log "Installing ${release} (${chart} ${version}) in ${namespace}"
@@ -61,7 +75,8 @@ helm_install() {
     --values "${values_dir}/values.yaml" \
     --values "${values_dir}/values-${ENVIRONMENT}.yaml" \
     --wait \
-    --timeout 15m
+    --timeout 15m \
+    "$@"
 }
 
 cmd_up() {
@@ -207,7 +222,11 @@ cmd_demo() {
   require kubectl helm curl
   k get nodes >/dev/null || die "cluster is not running: make cluster-up"
   local start=${SECONDS}
-  helm_install "${DEMO_NAMESPACE}" "${DEMO_CHART}"
+  ensure_flag_overrides
+  # The demo chart's schema only allows httpGet probes, but cart speaks gRPC only and needs
+  # a grpc readiness probe (see deploy/helm/opentelemetry-demo/values.yaml). Its templates
+  # render any probe as given, so only the schema check is skipped.
+  helm_install "${DEMO_NAMESPACE}" "${DEMO_CHART}" --skip-schema-validation
   log "Demo installed in $((SECONDS - start))s; checking its telemetry"
 
   GRAFANA_PID="$(start_grafana_forward)"
