@@ -1,0 +1,5 @@
+# Environment-agnostic values. Environment overrides live in values-<env>.yaml.
+# Traces arrive from the OpenTelemetry Collector over OTLP (the chart default receivers
+# include OTLP gRPC :4317 and HTTP :4318). The Jaeger receiver stays enabled because the
+# chart's Service template requires it; nothing sends Jaeger traffic.
+tempo: {}

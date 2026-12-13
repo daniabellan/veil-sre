@@ -18,4 +18,21 @@ make check   # ruff, mypy --strict, pytest: run before every PR
 make help    # list all targets
 ```
 
-`make cluster-up`, `make cluster-down` and `make eval` are placeholders until F1-02 and F1-08.
+`make eval` is a placeholder until F1-08.
+
+## Local cluster
+
+A kind cluster (`kind-veil`) with the observability stack the agent investigates:
+Prometheus + Grafana (kube-prometheus-stack), Loki, Tempo and an OpenTelemetry Collector.
+Requires Docker, kind, kubectl and Helm (see [docs/SETUP.md](docs/SETUP.md)).
+
+```bash
+make cluster-up      # create the cluster and install the stack (~3.5 min from zero)
+make cluster-smoke   # send test traces, logs and metrics and check they reach Grafana
+make grafana         # Grafana on http://127.0.0.1:3000 (anonymous admin, dev only)
+make cluster-down    # delete the cluster; fails if containers or volumes are left behind
+```
+
+Workloads send OTLP to `otel-collector.observability.svc:4317` (gRPC) or `:4318` (HTTP).
+The collector also tails every pod's logs. Chart versions are pinned in `scripts/cluster.sh`;
+values live in `deploy/helm/<chart>/values.yaml` (shared) and `values-<env>.yaml` (`dev` today).

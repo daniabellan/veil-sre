@@ -4,7 +4,7 @@ SHELL := /bin/bash
 
 UV ?= uv
 
-.PHONY: help setup check lint format typecheck test cluster-up cluster-down eval
+.PHONY: help setup check lint format typecheck test cluster-up cluster-down cluster-smoke grafana eval
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -29,13 +29,17 @@ typecheck: ## Type-check with mypy --strict
 test: ## Run the test suite
 	$(UV) run pytest
 
-cluster-up: ## Create the kind cluster with the observability stack (F1-02)
-	@echo "cluster-up is not implemented yet: see issue F1-02 (kind cluster + observability stack)." >&2
-	@exit 1
+cluster-up: ## Create the kind cluster (kind-veil) and install the observability stack
+	scripts/cluster.sh up
 
-cluster-down: ## Destroy the kind cluster (F1-02)
-	@echo "cluster-down is not implemented yet: see issue F1-02 (kind cluster + observability stack)." >&2
-	@exit 1
+cluster-down: ## Delete the kind cluster and check nothing is left behind
+	scripts/cluster.sh down
+
+cluster-smoke: ## Send test traces, logs and metrics and check they reach Grafana
+	scripts/cluster.sh smoke
+
+grafana: ## Port-forward Grafana to http://127.0.0.1:3000
+	scripts/cluster.sh grafana
 
 eval: ## Run the evaluation harness and write results to results/ (F1-08)
 	@echo "eval is not implemented yet: see issue F1-08 (evaluation harness and baseline)." >&2

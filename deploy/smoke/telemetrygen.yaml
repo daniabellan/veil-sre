@@ -1,0 +1,74 @@
+# Small test workload for `make cluster-smoke`: sends synthetic traces, logs and metrics
+# over OTLP to the collector, all with service.name=veil-smoke.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smoke
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetrygen-traces
+  namespace: smoke
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: telemetrygen
+          image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.166.0@sha256:991d61b8cd49382d912cbd9c58ba9759c6df8e7991ff8b5859ee5cc3cec433dc
+          args:
+            - traces
+            - --otlp-endpoint=otel-collector.observability.svc:4317
+            - --otlp-insecure
+            - --service=veil-smoke
+            - --duration=20s
+            - --rate=5
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetrygen-logs
+  namespace: smoke
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: telemetrygen
+          image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.166.0@sha256:991d61b8cd49382d912cbd9c58ba9759c6df8e7991ff8b5859ee5cc3cec433dc
+          args:
+            - logs
+            - --otlp-endpoint=otel-collector.observability.svc:4317
+            - --otlp-insecure
+            - --service=veil-smoke
+            - --body=veil smoke test log line
+            - --duration=20s
+            - --rate=5
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetrygen-metrics
+  namespace: smoke
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: telemetrygen
+          image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.166.0@sha256:991d61b8cd49382d912cbd9c58ba9759c6df8e7991ff8b5859ee5cc3cec433dc
+          args:
+            - metrics
+            - --otlp-endpoint=otel-collector.observability.svc:4317
+            - --otlp-insecure
+            - --service=veil-smoke
+            - --metric-type=Sum
+            - --duration=20s
+            - --rate=5
