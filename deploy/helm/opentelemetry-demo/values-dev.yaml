@@ -1,0 +1,9 @@
+# Development (kind) overrides.
+components:
+  load-generator:
+    # The chart's 1500Mi limit is enough for the default 5 users, but the load generator
+    # was OOMKilled at 25 users (its browser users run Chromium). The development machine
+    # has room for heavier capacity tests; the server keeps the chart default.
+    resources:
+      limits:
+        memory: 3Gi

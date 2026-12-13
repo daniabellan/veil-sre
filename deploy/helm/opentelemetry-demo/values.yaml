@@ -1,0 +1,40 @@
+# Environment-agnostic values. Environment overrides live in values-<env>.yaml.
+# The OpenTelemetry Demo is the system under observation: an online shop made of
+# microservices, plus a load generator. It sends all telemetry to Veil's own stack
+# (F1-02) instead of the demo's bundled backends.
+
+default:
+  envOverrides:
+    # Every component builds its OTLP endpoint from this name (port 4317 or 4318).
+    - name: OTEL_COLLECTOR_NAME
+      value: otel-collector.observability.svc
+
+components:
+  # The demo ships its own LLM assistant (agent, chatbot, mcp) and a docs site. They are
+  # not part of the shop, they would add a second "AI agent" to the telemetry Veil
+  # investigates, and they need an LLM endpoint. opamp-server stays: cart and
+  # product-catalog connect to it and log errors without it.
+  agent:
+    enabled: false
+  chatbot:
+    enabled: false
+  mcp:
+    enabled: false
+  telemetry-docs:
+    enabled: false
+
+  # ANTI-CHEAT: flagd holds the feature flags that F1-04 uses to inject faults.
+  # Its telemetry and the feature_flag.* attributes on spans reach the stack from here on.
+  # F1-04 adds the collector processor that strips them; no agent tool exists before F1-05.
+
+# Veil's stack replaces all bundled backends.
+opentelemetry-collector:
+  enabled: false
+jaeger:
+  enabled: false
+prometheus:
+  enabled: false
+grafana:
+  enabled: false
+opensearch:
+  enabled: false
