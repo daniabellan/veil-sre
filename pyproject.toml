@@ -5,7 +5,13 @@ description = "Private-by-default AI SRE agent for Kubernetes incidents."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+veil-inject = "veil.eval.inject_cli:main"
 
 [dependency-groups]
 dev = [
@@ -13,6 +19,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [build-system]
@@ -46,5 +53,6 @@ exclude = ['^\.claude/']
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config", "-ra"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not integration"]
+markers = ["integration: needs the kind-veil cluster with the demo (make test-integration)"]
 xfail_strict = true

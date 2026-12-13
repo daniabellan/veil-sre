@@ -23,9 +23,31 @@ components:
   telemetry-docs:
     enabled: false
 
-  # ANTI-CHEAT: flagd holds the feature flags that F1-04 uses to inject faults.
-  # Its telemetry and the feature_flag.* attributes on spans reach the stack from here on.
-  # F1-04 adds the collector processor that strips them; no agent tool exists before F1-05.
+  # flagd serves the feature flags that inject faults. It reads two sources: the demo's
+  # flag file (editable from the flagd UI) and an overrides file mounted from the
+  # ConfigMap flagd-overrides, which `veil-inject` patches. A flag defined in a later
+  # source wins, and flagd reloads the file when the ConfigMap changes, so injecting a
+  # fault neither restarts flagd nor leaves a Kubernetes event at the time of the fault.
+  # ANTI-CHEAT: the collector drops flagd's telemetry and feature_flag.* data (see
+  # deploy/helm/opentelemetry-collector/values.yaml).
+  flagd:
+    command:
+      - "/flagd-build"
+      - "start"
+      - "--port"
+      - "8013"
+      - "--ofrep-port"
+      - "8016"
+      - "--uri"
+      - "file:./etc/flagd/demo.flagd.json"
+      - "--uri"
+      - "file:/etc/flagd-overrides/flags.json"
+    # Mounted as a directory, not with subPath: subPath mounts never see ConfigMap updates.
+    mountedConfigMaps:
+      - name: overrides
+        mountPath: /etc/flagd-overrides
+        data:
+          flags.json: '{"flags": {}}'
 
 # Veil's stack replaces all bundled backends.
 opentelemetry-collector:

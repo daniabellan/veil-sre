@@ -44,6 +44,10 @@ make demo-down       # uninstall it
 
 It needs ~2 GiB of RAM on top of the stack's ~2 GiB; see [docs/capacity.md](docs/capacity.md).
 
+Faults are injected with `uv run veil-inject start <scenario>`; see
+[docs/fault-injection.md](docs/fault-injection.md) for how it works and what the anti-cheat
+filter removes (`make test-integration` checks it).
+
 Workloads send OTLP to `otel-collector.observability.svc:4317` (gRPC) or `:4318` (HTTP).
 The collector also tails every pod's logs. Chart versions are pinned in `scripts/cluster.sh`;
 values live in `deploy/helm/<chart>/values.yaml` (shared) and `values-<env>.yaml` (`dev` today).

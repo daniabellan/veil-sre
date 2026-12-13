@@ -20,6 +20,16 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
 
+kube-state-metrics:
+  prometheus:
+    monitor:
+      # ANTI-CHEAT: veil-inject injects faults by updating the ConfigMap flagd-overrides.
+      # Its resource_version series would jump at the exact time of the fault.
+      metricRelabelings:
+        - sourceLabels: [configmap]
+          regex: flagd.*
+          action: drop
+
 grafana:
   # Datasources as code. Prometheus is provisioned by the chart with uid "prometheus".
   additionalDataSources:

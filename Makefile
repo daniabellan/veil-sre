@@ -4,7 +4,7 @@ SHELL := /bin/bash
 
 UV ?= uv
 
-.PHONY: help setup check lint format typecheck test cluster-up cluster-down cluster-smoke grafana demo demo-down shop eval
+.PHONY: help setup check lint format typecheck test test-integration cluster-up cluster-down cluster-smoke grafana demo demo-down shop eval
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -28,6 +28,9 @@ typecheck: ## Type-check with mypy --strict
 
 test: ## Run the test suite
 	$(UV) run pytest
+
+test-integration: ## Run the integration tests against kind-veil (needs cluster-up and demo)
+	$(UV) run pytest -m integration tests/integration
 
 cluster-up: ## Create the kind cluster (kind-veil) and install the observability stack
 	scripts/cluster.sh up
