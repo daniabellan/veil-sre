@@ -224,3 +224,6 @@ __marimo__/
 
 # Editor settings
 .vscode/
+
+# Playwright MCP screenshots and snapshots
+.playwright-mcp/

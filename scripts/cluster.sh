@@ -5,6 +5,9 @@
 #   scripts/cluster.sh down    delete the cluster and check nothing is left behind
 #   scripts/cluster.sh smoke   send test traces, logs and metrics and check they reach Grafana
 #   scripts/cluster.sh grafana port-forward Grafana to http://127.0.0.1:3000
+#   scripts/cluster.sh demo    install/upgrade the OpenTelemetry Demo (namespace shop) and check its telemetry
+#   scripts/cluster.sh demo-down  uninstall the demo and delete its namespace
+#   scripts/cluster.sh shop    port-forward the demo shop to http://127.0.0.1:8080
 #
 # Every kubectl/helm call targets the kind-veil context explicitly. Never another one.
 set -euo pipefail
@@ -16,6 +19,8 @@ ENVIRONMENT="${VEIL_ENV:-dev}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HELM_DIR="${ROOT}/deploy/helm"
 GRAFANA_PORT="${GRAFANA_PORT:-3000}"
+SHOP_PORT="${SHOP_PORT:-8080}"
+DEMO_NAMESPACE="shop"
 
 # Pinned charts: release|chart|repository|version
 CHARTS=(
@@ -24,6 +29,8 @@ CHARTS=(
   "tempo|tempo|https://grafana-community.github.io/helm-charts|3.2.1"
   "otel-collector|opentelemetry-collector|https://open-telemetry.github.io/opentelemetry-helm-charts|0.184.3"
 )
+# The system under observation, installed separately (it is heavier than the stack).
+DEMO_CHART="shop|opentelemetry-demo|https://open-telemetry.github.io/opentelemetry-helm-charts|0.43.1"
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -38,6 +45,25 @@ require() {
 
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "${CLUSTER}"; }
 
+# Install or upgrade one pinned chart ("release|chart|repository|version") into a namespace,
+# with its environment-agnostic values plus the current environment's overrides.
+helm_install() {
+  local namespace=$1 release chart repo version values_dir
+  IFS='|' read -r release chart repo version <<<"$2"
+  values_dir="${HELM_DIR}/${chart}"
+  k create namespace "${namespace}" --dry-run=client -o yaml | k apply -f - >/dev/null
+  log "Installing ${release} (${chart} ${version}) in ${namespace}"
+  helm upgrade --install "${release}" "${chart}" \
+    --kube-context "${CONTEXT}" \
+    --namespace "${namespace}" \
+    --repo "${repo}" \
+    --version "${version}" \
+    --values "${values_dir}/values.yaml" \
+    --values "${values_dir}/values-${ENVIRONMENT}.yaml" \
+    --wait \
+    --timeout 15m
+}
+
 cmd_up() {
   require kind kubectl helm docker
   local start=${SECONDS}
@@ -50,22 +76,9 @@ cmd_up() {
   fi
   k get nodes >/dev/null || die "context ${CONTEXT} is not reachable"
 
-  k create namespace "${NAMESPACE}" --dry-run=client -o yaml | k apply -f - >/dev/null
-
-  local entry release chart repo version values_dir
+  local entry
   for entry in "${CHARTS[@]}"; do
-    IFS='|' read -r release chart repo version <<<"${entry}"
-    values_dir="${HELM_DIR}/${chart}"
-    log "Installing ${release} (${chart} ${version})"
-    helm upgrade --install "${release}" "${chart}" \
-      --kube-context "${CONTEXT}" \
-      --namespace "${NAMESPACE}" \
-      --repo "${repo}" \
-      --version "${version}" \
-      --values "${values_dir}/values.yaml" \
-      --values "${values_dir}/values-${ENVIRONMENT}.yaml" \
-      --wait \
-      --timeout 10m
+    helm_install "${NAMESPACE}" "${entry}"
   done
 
   log "Stack ready in $((SECONDS - start))s. Grafana: make grafana"
@@ -171,6 +184,53 @@ cmd_smoke() {
   log "Smoke test passed: metrics, logs and traces visible through Grafana"
 }
 
+# Demo signals. The demo's pods carry the annotation
+# resource.opentelemetry.io/service.namespace=opentelemetry-demo, which k8s_attributes
+# honours over the pod namespace, so the Prometheus job is "opentelemetry-demo/<service>".
+demo_has_metrics() {
+  response_matches '"result":[{' \
+    "prometheus/api/v1/query" --data-urlencode 'query=count({job="opentelemetry-demo/frontend"})'
+}
+
+demo_has_logs() {
+  response_matches '"values":[[' \
+    "loki/loki/api/v1/query_range" \
+    --data-urlencode 'query={k8s_namespace_name="shop"}' --data-urlencode 'limit=1'
+}
+
+demo_has_traces() {
+  response_matches '"traceID"' \
+    "tempo/api/search" --data-urlencode 'q={resource.service.name="frontend"}'
+}
+
+cmd_demo() {
+  require kubectl helm curl
+  k get nodes >/dev/null || die "cluster is not running: make cluster-up"
+  local start=${SECONDS}
+  helm_install "${DEMO_NAMESPACE}" "${DEMO_CHART}"
+  log "Demo installed in $((SECONDS - start))s; checking its telemetry"
+
+  GRAFANA_PID="$(start_grafana_forward)"
+  trap 'kill "${GRAFANA_PID:-}" 2>/dev/null || true' EXIT
+  eventually "demo metrics (Prometheus)" demo_has_metrics
+  eventually "demo logs (Loki)" demo_has_logs
+  eventually "demo traces (Tempo)" demo_has_traces
+  log "Demo ready. Shop: make shop"
+}
+
+cmd_demo_down() {
+  require kubectl helm
+  log "Uninstalling the demo and deleting namespace ${DEMO_NAMESPACE}"
+  helm uninstall shop --kube-context "${CONTEXT}" --namespace "${DEMO_NAMESPACE}" --ignore-not-found --wait
+  k delete namespace "${DEMO_NAMESPACE}" --ignore-not-found --wait
+}
+
+cmd_shop() {
+  require kubectl
+  log "Shop on http://127.0.0.1:${SHOP_PORT} (load generator UI at /loadgen/; Ctrl+C to stop)"
+  k -n "${DEMO_NAMESPACE}" port-forward svc/frontend-proxy "${SHOP_PORT}:8080"
+}
+
 cmd_grafana() {
   require kubectl
   log "Grafana on http://127.0.0.1:${GRAFANA_PORT} (Ctrl+C to stop)"
@@ -182,5 +242,8 @@ case "${1:-}" in
   down) cmd_down ;;
   smoke) cmd_smoke ;;
   grafana) cmd_grafana ;;
-  *) die "usage: $0 {up|down|smoke|grafana}" ;;
+  demo) cmd_demo ;;
+  demo-down) cmd_demo_down ;;
+  shop) cmd_shop ;;
+  *) die "usage: $0 {up|down|smoke|grafana|demo|demo-down|shop}" ;;
 esac

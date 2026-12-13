@@ -35,6 +35,20 @@ config:
   receivers:
     jaeger: null
     zipkin: null
+    otlp:
+      protocols:
+        http:
+          # The demo shop also exports telemetry from the browser (service frontend-web),
+          # which needs CORS. Only the shop's own origins are allowed.
+          cors:
+            allowed_origins:
+              - http://frontend-proxy:8080
+              - http://localhost:8080
+              - http://127.0.0.1:8080
+            allowed_headers:
+              - content-type
+              - traceparent
+              - baggage
   exporters:
     otlp_grpc/tempo:
       endpoint: tempo.observability.svc:4317

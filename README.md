@@ -33,6 +33,17 @@ make grafana         # Grafana on http://127.0.0.1:3000 (anonymous admin, dev on
 make cluster-down    # delete the cluster; fails if containers or volumes are left behind
 ```
 
+The system under observation is the [OpenTelemetry Demo](https://opentelemetry.io/docs/demo/)
+shop, installed separately in namespace `shop` with its load generator on:
+
+```bash
+make demo            # install the shop and check its metrics, logs and traces reach Grafana
+make shop            # the shop on http://127.0.0.1:8080 (load generator UI at /loadgen/)
+make demo-down       # uninstall it
+```
+
+It needs ~2 GiB of RAM on top of the stack's ~2 GiB; see [docs/capacity.md](docs/capacity.md).
+
 Workloads send OTLP to `otel-collector.observability.svc:4317` (gRPC) or `:4318` (HTTP).
 The collector also tails every pod's logs. Chart versions are pinned in `scripts/cluster.sh`;
 values live in `deploy/helm/<chart>/values.yaml` (shared) and `values-<env>.yaml` (`dev` today).

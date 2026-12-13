@@ -4,7 +4,7 @@ SHELL := /bin/bash
 
 UV ?= uv
 
-.PHONY: help setup check lint format typecheck test cluster-up cluster-down cluster-smoke grafana eval
+.PHONY: help setup check lint format typecheck test cluster-up cluster-down cluster-smoke grafana demo demo-down shop eval
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -40,6 +40,15 @@ cluster-smoke: ## Send test traces, logs and metrics and check they reach Grafan
 
 grafana: ## Port-forward Grafana to http://127.0.0.1:3000
 	scripts/cluster.sh grafana
+
+demo: ## Install the OpenTelemetry Demo (namespace shop) and check its telemetry
+	scripts/cluster.sh demo
+
+demo-down: ## Uninstall the OpenTelemetry Demo
+	scripts/cluster.sh demo-down
+
+shop: ## Port-forward the demo shop to http://127.0.0.1:8080
+	scripts/cluster.sh shop
 
 eval: ## Run the evaluation harness and write results to results/ (F1-08)
 	@echo "eval is not implemented yet: see issue F1-08 (evaluation harness and baseline)." >&2
