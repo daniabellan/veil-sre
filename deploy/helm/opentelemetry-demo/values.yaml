@@ -23,6 +23,15 @@ components:
   telemetry-docs:
     enabled: false
 
+  # The chart's 5 users place ~3 orders/min. Several faults act per order (paymentFailure
+  # fails a share of charges, emailMemoryLeak leaks on every confirmation email), so at 5
+  # users their symptoms are faint or take too long to show. 10 users doubles the orders and
+  # stays well inside the measured capacity (docs/capacity.md: 25 users).
+  load-generator:
+    envOverrides:
+      - name: LOCUST_USERS
+        value: "10"
+
   # The chart defines no probes. Without a readiness probe the failedReadinessProbe flag
   # only fails cart's gRPC health check, which nothing queries; with it, Kubernetes marks
   # cart NotReady and stops routing traffic to it, as in a real readiness failure.
