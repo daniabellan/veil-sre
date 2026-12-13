@@ -1,0 +1,10 @@
+id: sc-b4c73c
+fault:
+  kind: flagd
+  flag: adHighCpu
+  variant: "on"
+oracle:
+  faulty_component: ad
+  fault_type: cpu_saturation
+  expected_mitigation: >-
+    Roll back the most recent change to the ad service through the GitOps repo, and give ad a CPU limit so a regression cannot starve the rest of the node.

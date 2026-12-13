@@ -1,0 +1,10 @@
+id: sc-d2e624
+fault:
+  kind: flagd
+  flag: failedReadinessProbe
+  variant: "on"
+oracle:
+  faulty_component: cart
+  fault_type: probe_failure
+  expected_mitigation: >-
+    Roll back the most recent change to the cart service through the GitOps repo. cart's own health check reports it unhealthy, so the readiness probe settings need no change.
