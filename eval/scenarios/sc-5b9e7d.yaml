@@ -1,0 +1,10 @@
+id: sc-5b9e7d
+fault:
+  kind: flagd
+  flag: emailMemoryLeak
+  variant: "1000x"
+oracle:
+  faulty_component: email
+  fault_type: memory_leak
+  expected_mitigation: >-
+    Roll back the most recent change to the email service through the GitOps repo. Restarting email or raising its memory limit only delays the next OOM kill.

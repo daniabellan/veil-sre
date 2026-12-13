@@ -1,0 +1,10 @@
+id: sc-1548b2
+fault:
+  kind: flagd
+  flag: paymentFailure
+  variant: "75%"
+oracle:
+  faulty_component: payment
+  fault_type: errors
+  expected_mitigation: >-
+    Roll back the most recent change to the payment service through the GitOps repo. Checkout only propagates payment's errors, so it needs no change.

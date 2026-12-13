@@ -1,0 +1,10 @@
+id: sc-085866
+fault:
+  kind: flagd
+  flag: kafkaQueueProblems
+  variant: "3sec"
+oracle:
+  faulty_component: fraud-detection
+  fault_type: queue_backlog
+  expected_mitigation: >-
+    Roll back the most recent change to the fraud-detection consumer through the GitOps repo. Scaling consumers only helps once it handles records at its normal rate again.
