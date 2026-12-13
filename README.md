@@ -48,6 +48,9 @@ Faults are injected with `uv run veil-inject start <scenario>`; see
 [docs/fault-injection.md](docs/fault-injection.md) for how it works and what the anti-cheat
 filter removes (`make test-integration` checks it).
 
+The agent reads the cluster only through read-only MCP tools (`uv run veil-mcp`) and its own
+ServiceAccount; see [docs/agent-tools.md](docs/agent-tools.md).
+
 Workloads send OTLP to `otel-collector.observability.svc:4317` (gRPC) or `:4318` (HTTP).
 The collector also tails every pod's logs. Chart versions are pinned in `scripts/cluster.sh`;
 values live in `deploy/helm/<chart>/values.yaml` (shared) and `values-<env>.yaml` (`dev` today).
