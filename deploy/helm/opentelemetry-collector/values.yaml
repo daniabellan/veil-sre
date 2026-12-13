@@ -8,10 +8,8 @@ image:
   repository: otel/opentelemetry-collector-k8s
 
 presets:
-  # Tails the logs of every pod on the node, in ALL namespaces.
-  # ANTI-CHEAT (F1-04): before the fault injector or flagd are deployed, their namespaces
-  # must be excluded here (config.receivers.file_log.exclude) or their logs will reach Loki,
-  # where agent tools could read them.
+  # Tails the logs of every pod on the node, in ALL namespaces. flagd's logs are dropped by
+  # the anti-cheat filter below.
   logsCollection:
     enabled: true
   kubernetesAttributes:
@@ -49,6 +47,49 @@ config:
               - content-type
               - traceparent
               - baggage
+  processors:
+    # ANTI-CHEAT: faults are injected through flagd feature flags. Nothing that reveals a
+    # flag, its value or an evaluation may reach the stores agent tools read from. These
+    # two processors are the only place where that is enforced; the integration test
+    # tests/integration/test_anticheat.py checks it end to end.
+    filter/anticheat:
+      error_mode: ignore
+      traces:
+        span:
+          # flagd's own spans, the clients' calls to it and the proxy route to it.
+          - IsMatch(resource.attributes["service.name"], "^flagd")
+          - IsMatch(name, "(?i)^flagd\\.|flagservice|ofrep")
+          - IsMatch(attributes["rpc.service"], "^flagd\\.")
+        spanevent:
+          # "feature_flag.evaluation" (OpenFeature hooks) and "feature_flag" (recommendation).
+          - IsMatch(name, "^feature_flag")
+      logs:
+        log_record:
+          - IsMatch(resource.attributes["service.name"], "^flagd")
+          - IsMatch(resource.attributes["k8s.deployment.name"], "^flagd")
+          # Lines that name flags or flagd: shipping logs feature_flag_key="...", the proxy
+          # logs /flagservice/ requests, and the flagd providers log their connection.
+          - IsMatch(body.string, "(?i)feature_flag|flagd|flagservice|ofrep")
+      metrics:
+        metric:
+          - IsMatch(resource.attributes["service.name"], "^flagd")
+          - IsMatch(name, "^feature_flag")
+        datapoint:
+          - IsMatch(attributes["rpc.service"], "^flagd\\.")
+    transform/anticheat:
+      error_mode: ignore
+      # One group per context: a group that mixes span and spanevent paths runs in the
+      # spanevent context, so it would only clean spans that have events.
+      trace_statements:
+        - statements: ['delete_matching_keys(resource.attributes, "(^|\\.)feature_flag[._]")']
+        - statements: ['delete_matching_keys(span.attributes, "(^|\\.)feature_flag[._]")']
+        - statements: ['delete_matching_keys(spanevent.attributes, "(^|\\.)feature_flag[._]")']
+      log_statements:
+        - statements: ['delete_matching_keys(resource.attributes, "(^|\\.)feature_flag[._]")']
+        - statements: ['delete_matching_keys(log.attributes, "(^|\\.)feature_flag[._]")']
+      metric_statements:
+        - statements: ['delete_matching_keys(resource.attributes, "(^|\\.)feature_flag[._]")']
+        - statements: ['delete_matching_keys(datapoint.attributes, "(^|\\.)feature_flag[._]")']
   exporters:
     otlp_grpc/tempo:
       endpoint: tempo.observability.svc:4317
@@ -60,10 +101,16 @@ config:
       endpoint: http://kps-prometheus.observability.svc:9090/api/v1/otlp
   service:
     pipelines:
+      # The anti-cheat processors run after k8s_attributes, which adds the resource
+      # attributes they match on.
       traces:
         receivers: [otlp]
+        processors: &processors
+          [k8s_attributes, memory_limiter, filter/anticheat, transform/anticheat, batch]
         exporters: [otlp_grpc/tempo]
       logs:
+        processors: *processors
         exporters: [otlp_http/loki]
       metrics:
+        processors: *processors
         exporters: [otlp_http/prometheus]
