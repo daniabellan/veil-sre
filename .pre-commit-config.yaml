@@ -6,21 +6,21 @@ repos:
       - id: infisical-scan
         name: infisical scan (staged changes)
         entry: infisical scan git-changes --staged --redact --verbose
-        language: system
+        language: unsupported
         pass_filenames: false
         stages: [pre-commit]
 
       - id: ruff-check
         name: ruff check
         entry: uv run --frozen ruff check --fix --force-exclude
-        language: system
+        language: unsupported
         types_or: [python, pyi]
         stages: [pre-commit]
 
       - id: ruff-format
         name: ruff format
         entry: uv run --frozen ruff format --force-exclude
-        language: system
+        language: unsupported
         types_or: [python, pyi]
         stages: [pre-commit]
   - repo: local

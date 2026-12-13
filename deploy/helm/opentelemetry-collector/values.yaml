@@ -8,6 +8,10 @@ image:
   repository: otel/opentelemetry-collector-k8s
 
 presets:
+  # Tails the logs of every pod on the node, in ALL namespaces.
+  # ANTI-CHEAT (F1-04): before the fault injector or flagd are deployed, their namespaces
+  # must be excluded here (config.receivers.file_log.exclude) or their logs will reach Loki,
+  # where agent tools could read them.
   logsCollection:
     enabled: true
   kubernetesAttributes:
@@ -15,6 +19,17 @@ presets:
 
 service:
   enabled: true
+
+# Only OTLP is received; do not expose the chart's default Jaeger and Zipkin ports.
+ports:
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
 
 config:
   receivers:
