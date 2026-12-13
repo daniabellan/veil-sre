@@ -22,15 +22,17 @@ from veil.eval.scenario import FlagFault
 
 pytestmark = pytest.mark.integration
 
-# Any fault works; this one produces errors and traffic on several services.
-FAULT = FlagFault(flag="paymentFailure", variant="50%")
+# Flag evaluations leak with any fault active; this one also makes two services log their
+# injected fault in plain text, which the filter must drop too.
+FAULT = FlagFault(flag="kafkaQueueProblems", variant="1sec")
 # Long enough for at least two metric exports (every 60 s) and for Tempo to index spans.
 SOAK_S = 150
 
 TEMPO = "/api/v1/namespaces/observability/services/tempo:3200/proxy"
 LOKI = "/api/v1/namespaces/observability/services/loki:3100/proxy/loki/api/v1"
 PROMETHEUS = "/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1"
-LEAK = r"(?i)feature_flag|flagd|flagservice|ofrep"
+# Keep in sync with filter/anticheat in deploy/helm/opentelemetry-collector/values.yaml.
+LEAK = r"(?i)feature_flag|flagd|flagservice|ofrep|simulation|sleeping [0-9]+ ?ms"
 
 
 def get(path: str, **params: str | int) -> Any:

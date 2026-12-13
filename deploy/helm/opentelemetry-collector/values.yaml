@@ -70,6 +70,10 @@ config:
           # Lines that name flags or flagd: shipping logs feature_flag_key="...", the proxy
           # logs /flagservice/ requests, and the flagd providers log their connection.
           - IsMatch(body.string, "(?i)feature_flag|flagd|flagservice|ofrep")
+          # Lines where a service confesses its injected fault, which no real service would
+          # log: checkout "...extra Kafka messages for overload simulation", fraud-detection
+          # "Consumer processing delayed: sleeping 1000ms before handling record".
+          - IsMatch(body.string, "(?i)simulation|sleeping [0-9]+ ?ms")
       metrics:
         metric:
           - IsMatch(resource.attributes["service.name"], "^flagd")

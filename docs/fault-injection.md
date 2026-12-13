@@ -27,7 +27,15 @@ flagd reloads it in place. No pod restarts, so no Kubernetes event marks the tim
 |---|---|
 | The kubelet syncs ConfigMap updates every ~1 min | A fault takes 20–60 s to apply; start and stop poll flagd's OFREP API until it does |
 | A flag removed from the source that last defined it disappears from flagd | `stop` writes the demo's definition back instead of deleting the override |
-| `helm upgrade` of the demo resets `flagd-overrides` to `{}` | Do not run `make demo` while a fault is active; run `veil-inject reset` first |
+| Helm would reset `flagd-overrides` on every upgrade, and Helm 4's server-side apply conflicts with `veil-inject`'s patches | Helm does not own it: `scripts/cluster.sh` creates it empty if missing (annotated `helm.sh/resource-policy: keep`) and `veil-inject` is its only writer |
+
+## Demo changes the scenarios rely on
+
+- **cart readiness probe.** The chart defines no probes, so the `failedReadinessProbe` flag
+  only failed a health check nothing queried. cart now has a gRPC readiness probe: with the
+  flag on, the pod turns NotReady, leaves the Service's endpoints and the frontend fails, as
+  in a real readiness failure. The chart's schema only allows `httpGet` probes and cart only
+  speaks gRPC, so `make demo` installs the chart with `--skip-schema-validation`.
 
 ## What the anti-cheat filter removes
 
@@ -43,6 +51,7 @@ drop everything below before it is stored:
 | Traces | attributes `feature_flag.*`, `demo.feature_flag.*` | delete matching keys |
 | Logs | flagd and flagd-ui logs, including its init container printing the flag file | drop records of service or deployment `flagd*` |
 | Logs | shipping logs `feature_flag_key="..."`; proxy access logs for `/flagservice/`; flagd provider logs in every service | drop records whose body matches `feature_flag\|flagd\|flagservice\|ofrep` |
+| Logs | services confessing the fault: checkout "...extra Kafka messages for overload simulation", fraud-detection "Consumer processing delayed: sleeping 1000ms..." | drop records whose body matches `simulation\|sleeping N ms` |
 | Metrics | `feature_flag_evaluation_*` (cart), labels `feature_flag_*` | drop metrics, delete matching keys |
 | Metrics | `rpc_client_*{rpc_service="flagd..."}` | drop datapoints |
 | Metrics | `kube_configmap_metadata_resource_version{configmap="flagd-overrides"}`, which jumps at the time of the fault | kube-state-metrics relabeling drops `configmap=flagd.*` |

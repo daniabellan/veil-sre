@@ -23,6 +23,17 @@ components:
   telemetry-docs:
     enabled: false
 
+  # The chart defines no probes. Without a readiness probe the failedReadinessProbe flag
+  # only fails cart's gRPC health check, which nothing queries; with it, Kubernetes marks
+  # cart NotReady and stops routing traffic to it, as in a real readiness failure.
+  cart:
+    readinessProbe:
+      grpc:
+        port: 8080
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+
   # flagd serves the feature flags that inject faults. It reads two sources: the demo's
   # flag file (editable from the flagd UI) and an overrides file mounted from the
   # ConfigMap flagd-overrides, which `veil-inject` patches. A flag defined in a later
@@ -43,11 +54,13 @@ components:
       - "--uri"
       - "file:/etc/flagd-overrides/flags.json"
     # Mounted as a directory, not with subPath: subPath mounts never see ConfigMap updates.
+    # Helm does not own this ConfigMap: scripts/cluster.sh creates it empty if missing and
+    # veil-inject is its only writer. If Helm owned it, every upgrade would reset it, and
+    # flagd drops a flag that disappears from the source that last defined it.
     mountedConfigMaps:
       - name: overrides
         mountPath: /etc/flagd-overrides
-        data:
-          flags.json: '{"flags": {}}'
+        existingConfigMap: flagd-overrides
 
 # Veil's stack replaces all bundled backends.
 opentelemetry-collector:
