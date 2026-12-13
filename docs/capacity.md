@@ -22,6 +22,10 @@ whether everything fits on the deployment server next to the local model.
 - **The load generator is the heaviest single component.** At 25 users it saturates first:
   ~1.2 cores (its browser users run Chromium) and 1.5 GiB, and with the chart's 1500Mi limit it
   was OOMKilled. The shop itself never restarted.
+- **Veil runs the load generator at 10 users, not the chart's 5** (see
+  `deploy/helm/opentelemetry-demo/values.yaml`): at 5 users the per-order fault scenarios show
+  their symptoms too faintly. Measured at 10 users with three faults active: load generator
+  peak 0.98 GiB (33 % under the chart's 1500Mi limit) and ~0.4 cores; shop ~0.7 cores.
 - **Kafka (~560 MiB) and Tempo (up to ~770 MiB) are the largest services.** They are the first
   candidates to tune if the server is short on memory.
 - Every pod is still BestEffort (no requests). These numbers are the input for setting them.
