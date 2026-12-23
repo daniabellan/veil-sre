@@ -47,6 +47,8 @@ current session. You may write tests for them and propose changes in the PR desc
 - Every model call is traced with OpenTelemetry (GenAI semantic conventions) and records tokens, cost and route.
 
 ## Workflow
+Work runs as several agents in Orca, each in its own worktree, with parent and child worktrees for dependent
+work. Roles, worktree tree, lifecycle and where instructions and decisions go: @docs/WORKFLOW.md
 - One GitHub issue → one worktree/branch → one PR. Never push to `main`.
 - Conventional Commits. Keep PRs small. Explain trade-offs in the PR description.
 - If a task touches a manual zone or a hard rule, stop and ask.
