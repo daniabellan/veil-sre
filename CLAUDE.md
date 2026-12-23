@@ -50,3 +50,12 @@ current session. You may write tests for them and propose changes in the PR desc
 - One GitHub issue → one worktree/branch → one PR. Never push to `main`.
 - Conventional Commits. Keep PRs small. Explain trade-offs in the PR description.
 - If a task touches a manual zone or a hard rule, stop and ask.
+
+## Publishing to GitHub (always ask first)
+- Never send anything to GitHub without the human's explicit approval in the current session. This covers
+  pushes (any branch), PRs, issues, comments, reviews, merges, releases and repo settings.
+- Before asking, show exactly what would be published: branch name, commits, changed files, and the full
+  title and text of the PR, issue or comment.
+- Each approval covers only what was shown. Ask again for every later push or edit.
+- Branch names, commit messages and PR text are public: describe only the technical change.
+- Local commits do not need approval.
