@@ -60,6 +60,14 @@ config:
           - IsMatch(resource.attributes["service.name"], "^flagd")
           - IsMatch(name, "(?i)^flagd\\.|flagservice|ofrep")
           - IsMatch(attributes["rpc.service"], "^flagd\\.")
+          # Client and proxy spans whose peer or URL is flagd. The URL can carry a flag key.
+          - IsMatch(attributes["server.address"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["url.full"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["http.url"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["http.host"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["net.peer.name"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["upstream_cluster"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["upstream_cluster.name"], "(?i)flagd|flagservice|ofrep")
         spanevent:
           # "feature_flag.evaluation" (OpenFeature hooks) and "feature_flag" (recommendation).
           - IsMatch(name, "^feature_flag")
@@ -80,6 +88,12 @@ config:
           - IsMatch(name, "^feature_flag")
         datapoint:
           - IsMatch(attributes["rpc.service"], "^flagd\\.")
+          # HTTP client metrics of calls to flagd (checkout, load-generator).
+          - IsMatch(attributes["server.address"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["url.full"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["http.url"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["http.host"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["net.peer.name"], "(?i)flagd|flagservice|ofrep")
     transform/anticheat:
       error_mode: ignore
       # One group per context: a group that mixes span and spanevent paths runs in the
