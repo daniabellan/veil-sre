@@ -19,7 +19,7 @@ from veil.domain.k8s import (
     clip,
 )
 from veil.domain.tool_errors import ToolError, ToolErrorKind, ToolFailure
-from veil.domain.visibility import is_hidden
+from veil.domain.visibility import is_hidden, mentions_hidden
 from veil.ports.cluster_reader import ClusterReader, JsonObject
 
 
@@ -134,7 +134,10 @@ def _visible(kind: ResourceKind, obj: JsonObject) -> bool:
     texts += _str_map(obj.get("metadata", {}).get("labels")).values()
     if kind == "events":
         texts += [obj.get("involvedObject", {}).get("name", ""), obj.get("message", "")]
-    return not any(is_hidden(t) for t in texts)
+    # The summary is checked too: it is what the agent sees (e.g. container names, images).
+    return not any(is_hidden(t) for t in texts) and not mentions_hidden(
+        _SUMMARIZERS[kind](obj).model_dump()
+    )
 
 
 def _newest_first(kind: ResourceKind, objects: list[JsonObject]) -> list[JsonObject]:
