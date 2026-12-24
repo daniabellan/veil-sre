@@ -11,6 +11,7 @@ class ToolErrorKind(StrEnum):
     INVALID_INPUT = "invalid_input"  # fix the arguments and retry
     NOT_FOUND = "not_found"  # the object does not exist, or is not visible to the agent
     FORBIDDEN = "forbidden"  # outside the agent's permissions; retrying will not help
+    UNAUTHENTICATED = "unauthenticated"  # the agent's credentials are missing or expired
     TIMEOUT = "timeout"  # the backend was too slow; a narrower query may work
     BACKEND_ERROR = "backend_error"  # the backend failed; retrying later may work
 

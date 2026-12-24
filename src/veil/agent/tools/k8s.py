@@ -146,18 +146,26 @@ class K8sGetTool:
         return self.run(request)
 
     def run(self, request: K8sGetInput) -> K8sGetResult:
+        # A hidden object must get exactly the reply a missing one gets. So the cluster is asked
+        # as usual (a forbidden namespace stays forbidden), hidden objects are dropped from the
+        # answer, and a named lookup that ends up empty gets one normalised not_found message.
         empty = K8sGetResult(kind=request.kind, namespace=request.namespace)
-        if request.name is not None and is_hidden(request.name):
-            # Same answer as for an object that does not exist.
-            message = f'{request.kind} "{request.name}" not found'
-            return empty.model_copy(
-                update={"error": ToolError.of(ToolErrorKind.NOT_FOUND, message)}
-            )
+        named = request.name is not None and request.kind != "events"
+        not_found = ToolError.of(
+            ToolErrorKind.NOT_FOUND, f'{request.kind} "{request.name}" not found'
+        )
         try:
             objects = self._cluster.list(request.kind, request.namespace, request.name)
         except ToolFailure as failure:
-            return empty.model_copy(update={"error": failure.error})
+            error = (
+                not_found
+                if named and failure.error.kind is ToolErrorKind.NOT_FOUND
+                else failure.error
+            )
+            return empty.model_copy(update={"error": error})
         visible = _newest_first(request.kind, [o for o in objects if _visible(request.kind, o)])
+        if named and not visible:
+            return empty.model_copy(update={"error": not_found})
         summaries = [_SUMMARIZERS[request.kind](o) for o in visible[: request.max_items]]
         return empty.model_copy(
             update={

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from veil.agent.tools.k8s import K8sGetTool
 from veil.domain.k8s import TRUNCATION_MARK, K8sGetInput, ResourceKind
 from veil.domain.tool_errors import ToolError, ToolErrorKind, ToolFailure
@@ -105,12 +107,70 @@ def test_events_about_flagd_or_mentioning_it_are_dropped() -> None:
     assert [e.object for e in result.events] == ["Pod/cart-1"]
 
 
-def test_asking_for_flagd_by_name_looks_like_not_found() -> None:
-    cluster = FakeCluster([pod("flagd", phase="Running")])
-    result = K8sGetTool(cluster).run(K8sGetInput(kind="deployments", name="flagd"))
-    assert result.error is not None
-    assert result.error.kind is ToolErrorKind.NOT_FOUND
-    assert cluster.calls == []  # never even asked the cluster
+class RealisticCluster:
+    """Behaves like kubectl: named lookups of missing objects fail with NotFound, events by
+    name filter on the involved object, and one namespace is forbidden whatever is asked."""
+
+    FORBIDDEN_NAMESPACE = "observability"
+
+    def __init__(self) -> None:
+        self.objects = {
+            "pods": [pod("cart-1", phase="Running"), pod("flagd-7d9", phase="Running")],
+            "deployments": [pod("cart"), pod("flagd")],
+            "services": [pod("cart"), pod("flagd")],
+            "events": [
+                event("cart-1", "Readiness probe failed", "2026-12-13T10:00:00Z"),
+                event("flagd", "Scaled up", "2026-12-13T10:01:00Z"),
+            ],
+        }
+
+    def list(self, kind: ResourceKind, namespace: str, name: str | None) -> list[JsonObject]:
+        if namespace == self.FORBIDDEN_NAMESPACE:
+            raise ToolFailure(
+                ToolError.of(
+                    ToolErrorKind.FORBIDDEN,
+                    f'Error from server (Forbidden): {kind} "{name}" is forbidden: User "x"',
+                )
+            )
+        objects = self.objects[kind]
+        if name is None:
+            return objects
+        if kind == "events":
+            return [o for o in objects if o["involvedObject"]["name"] == name]
+        found = [o for o in objects if o["metadata"]["name"] == name]
+        if not found:
+            raise ToolFailure(
+                ToolError.of(
+                    ToolErrorKind.NOT_FOUND,
+                    f'Error from server (NotFound): {kind} "{name}" not found',
+                )
+            )
+        return found
+
+
+@pytest.mark.parametrize("kind", ["pods", "deployments", "services", "events"])
+@pytest.mark.parametrize("namespace", ["shop", RealisticCluster.FORBIDDEN_NAMESPACE])
+def test_hidden_objects_get_exactly_the_reply_of_missing_ones(
+    kind: ResourceKind, namespace: str
+) -> None:
+    hidden = "flagd-7d9" if kind == "pods" else "flagd"
+    tool = K8sGetTool(RealisticCluster())
+
+    def reply(name: str) -> str:
+        result = tool.run(K8sGetInput(kind=kind, namespace=namespace, name=name))
+        return result.model_dump_json().replace(name, "<name>")
+
+    assert reply(hidden) == reply("nope")
+
+
+def test_named_lookups_of_missing_objects_use_one_normalised_message() -> None:
+    result = K8sGetTool(RealisticCluster()).run(K8sGetInput(kind="deployments", name="nope"))
+    assert result.error == ToolError.of(ToolErrorKind.NOT_FOUND, 'deployments "nope" not found')
+
+
+def test_events_about_a_missing_or_hidden_object_are_an_empty_list() -> None:
+    result = K8sGetTool(RealisticCluster()).run(K8sGetInput(kind="events", name="flagd"))
+    assert (result.error, result.events, result.total) == (None, [], 0)
 
 
 def test_events_newest_first_and_truncation_is_marked() -> None:

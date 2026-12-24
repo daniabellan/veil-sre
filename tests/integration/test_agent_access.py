@@ -143,3 +143,21 @@ def test_veil_mcp_serves_k8s_get_over_stdio() -> None:
     names = {d["name"] for d in result.structured_content["deployments"]}
     assert {"cart", "checkout", "payment"} <= names
     assert "flagd" not in names
+
+
+@pytest.mark.parametrize("kind", ["pods", "deployments", "services", "events"])
+@pytest.mark.parametrize("namespace", ["shop", "observability"])
+def test_flagd_gets_exactly_the_reply_of_a_missing_object(
+    kind: ResourceKind, namespace: str
+) -> None:
+    tool = K8sGetTool(KubectlClusterReader(KUBECONFIG))
+    hidden = "flagd"
+    if kind == "pods" and namespace == "shop":
+        pods = as_agent("-n", "shop", "get", "pods", "-o", "name").stdout.split()
+        hidden = next(p.split("/")[1] for p in pods if "flagd" in p)
+
+    def reply(name: str) -> str:
+        result = tool.run(K8sGetInput(kind=kind, namespace=namespace, name=name))
+        return result.model_dump_json().replace(name, "<name>")
+
+    assert reply(hidden) == reply("veil-no-such-object")

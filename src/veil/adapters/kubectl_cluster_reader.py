@@ -47,6 +47,12 @@ def run_kubectl(args: Sequence[str]) -> str:
 def classify(stderr: str) -> ToolError:
     """Map kubectl's error text to a structured error."""
     text = stderr.lower()
+    if "unauthorized" in text or "must be logged in" in text:
+        # The ServiceAccount token expired or was revoked; only a human can renew it.
+        return ToolError.of(
+            ToolErrorKind.UNAUTHENTICATED,
+            "the agent's credentials are expired or invalid: run `make agent-access` to renew them",
+        )
     if "forbidden" in text:
         kind = ToolErrorKind.FORBIDDEN
     elif "notfound" in text or "not found" in text:

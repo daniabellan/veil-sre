@@ -266,13 +266,18 @@ cmd_agent_access() {
   k get namespace "${DEMO_NAMESPACE}" >/dev/null 2>&1 || die "namespace ${DEMO_NAMESPACE} missing: run make demo first"
   log "Applying the agent's read-only RBAC (deploy/rbac/veil-agent.yaml)"
   k apply -f "${ROOT}/deploy/rbac/veil-agent.yaml" >/dev/null
-  local server ca
+  local server ca token tmp
   server="$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
   ca="$(k config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+  # Plain assignments, so set -e stops here if kubectl fails, before any file is touched.
+  token="$(k -n veil create token veil-agent --duration "${AGENT_TOKEN_TTL}")"
+  [[ -n "${server}" && -n "${ca}" && -n "${token}" ]] || die "could not read the cluster or create the agent token"
   mkdir -p "$(dirname "${AGENT_KUBECONFIG}")"
-  (
-    umask 077
-    cat >"${AGENT_KUBECONFIG}" <<KUBECONFIG
+  # Write a new file (mktemp creates it with mode 600) and move it into place: an existing
+  # kubeconfig is replaced only by a complete one, and never keeps looser permissions.
+  tmp="$(mktemp "${AGENT_KUBECONFIG}.XXXXXX")"
+  trap 'rm -f "${tmp:-}"; trap - RETURN' RETURN
+  cat >"${tmp}" <<KUBECONFIG
 apiVersion: v1
 kind: Config
 clusters:
@@ -283,7 +288,7 @@ clusters:
 users:
   - name: veil-agent
     user:
-      token: $(k -n veil create token veil-agent --duration "${AGENT_TOKEN_TTL}")
+      token: ${token}
 contexts:
   - name: ${CONTEXT}
     context:
@@ -292,7 +297,7 @@ contexts:
       namespace: ${DEMO_NAMESPACE}
 current-context: ${CONTEXT}
 KUBECONFIG
-  )
+  mv -f "${tmp}" "${AGENT_KUBECONFIG}"
   log "Agent kubeconfig written to ${AGENT_KUBECONFIG} (token valid ${AGENT_TOKEN_TTL})"
 }
 

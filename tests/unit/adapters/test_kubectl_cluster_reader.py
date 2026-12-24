@@ -54,6 +54,7 @@ def test_single_object_is_returned_as_a_list() -> None:
         ('Error from server (NotFound): deployments.apps "nope" not found', "not_found", False),
         ("Unable to connect to the server: context deadline exceeded", "timeout", True),
         ("error: connection refused", "backend_error", True),
+        ("error: You must be logged in to the server (Unauthorized)", "unauthenticated", False),
     ],
 )
 def test_errors_are_classified(stderr: str, kind: str, retryable: bool) -> None:
@@ -66,3 +67,8 @@ def test_kubectl_failure_raises_tool_failure() -> None:
     with pytest.raises(ToolFailure) as caught:
         KubectlClusterReader(KUBECONFIG, kubectl).list("pods", "observability", None)
     assert caught.value.error.kind is ToolErrorKind.FORBIDDEN
+
+
+def test_expired_credentials_say_how_to_renew_them() -> None:
+    error = classify("error: You must be logged in to the server (Unauthorized)")
+    assert "make agent-access" in error.message
