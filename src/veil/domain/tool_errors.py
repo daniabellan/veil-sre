@@ -27,8 +27,11 @@ class ToolError(BaseModel):
     retryable: bool
 
     @classmethod
-    def of(cls, kind: ToolErrorKind, message: str) -> ToolError:
-        return cls(kind=kind, message=message[:1000], retryable=kind in _RETRYABLE)
+    def of(cls, kind: ToolErrorKind, message: str, *, retryable: bool | None = None) -> ToolError:
+        """An error whose retryable flag follows its kind unless stated."""
+        if retryable is None:
+            retryable = kind in _RETRYABLE
+        return cls(kind=kind, message=message[:1000], retryable=retryable)
 
 
 class ToolFailure(Exception):

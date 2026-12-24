@@ -47,6 +47,8 @@ def as_agent(*args: str) -> subprocess.CompletedProcess[str]:
 def assert_forbidden(result: subprocess.CompletedProcess[str]) -> None:
     assert result.returncode != 0, result.stdout[:200]
     assert "forbidden" in result.stderr.lower(), result.stderr
+    # Refused as the agent, not as some other identity a broken kubeconfig might carry.
+    assert "system:serviceaccount:veil:veil-agent" in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize("namespace", ["shop", "observability", "veil", "kube-system"])

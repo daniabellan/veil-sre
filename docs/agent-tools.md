@@ -9,6 +9,12 @@ make agent-access      # apply the agent's RBAC and write .veil/agent.kubeconfig
 uv run veil-mcp        # serve the tools over stdio
 ```
 
+`veil-mcp` reads `VEIL_AGENT_KUBECONFIG`, default `.veil/agent.kubeconfig` relative to the
+current directory. A client that starts it from elsewhere (an IDE, another repo) must set it
+to an absolute path. At startup `veil-mcp` asks the cluster who that kubeconfig is
+(`kubectl auth whoami`) and refuses to run unless it is `system:serviceaccount:veil:veil-agent`.
+`make agent-access` likewise refuses to overwrite a file that is not an agent kubeconfig.
+
 ## Tools
 
 | Tool | Reads | Status |

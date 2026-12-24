@@ -20,6 +20,8 @@ DEFAULT_KUBECONFIG = Path(".veil/agent.kubeconfig")
 REQUEST_TIMEOUT_S = 10
 
 Runner = Callable[[Sequence[str]], str]
+KUBECTL_UNAVAILABLE = "cannot run kubectl"
+AGENT_USER = "system:serviceaccount:veil:veil-agent"
 
 
 class KubectlError(Exception):
@@ -39,6 +41,8 @@ def run_kubectl(args: Sequence[str]) -> str:
         )
     except subprocess.TimeoutExpired as exc:
         raise KubectlError("context deadline exceeded") from exc
+    except OSError as exc:  # kubectl missing or not executable
+        raise KubectlError(f"{KUBECTL_UNAVAILABLE}: {exc}") from exc
     if result.returncode != 0:
         raise KubectlError(result.stderr.strip())
     return result.stdout
@@ -47,6 +51,9 @@ def run_kubectl(args: Sequence[str]) -> str:
 def classify(stderr: str) -> ToolError:
     """Map kubectl's error text to a structured error."""
     text = stderr.lower()
+    if text.startswith(KUBECTL_UNAVAILABLE):
+        # Retrying cannot install kubectl: the host needs fixing.
+        return ToolError.of(ToolErrorKind.BACKEND_ERROR, stderr, retryable=False)
     if "unauthorized" in text or "must be logged in" in text:
         # The ServiceAccount token expired or was revoked; only a human can renew it.
         return ToolError.of(
@@ -90,3 +97,12 @@ class KubectlClusterReader:
             raise ToolFailure(ToolError.of(ToolErrorKind.BACKEND_ERROR, str(exc))) from exc
         items = document.get("items")
         return list(items) if isinstance(items, list) else [document]
+
+    def whoami(self) -> str:
+        """The identity the cluster sees for this kubeconfig (a SelfSubjectReview)."""
+        args = ["--kubeconfig", str(self._kubeconfig), f"--request-timeout={REQUEST_TIMEOUT_S}s"]
+        try:
+            review = json.loads(self._run([*args, "auth", "whoami", "-o", "json"]))
+        except KubectlError as exc:
+            raise ToolFailure(classify(exc.stderr)) from exc
+        return str(review.get("status", {}).get("userInfo", {}).get("username", ""))
