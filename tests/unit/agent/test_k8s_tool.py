@@ -282,3 +282,18 @@ def test_deduplicated_events_report_their_series_count_and_time() -> None:
         57,
         "2026-12-13T11:30:00.000000Z",
     )
+
+
+def test_a_deployment_running_a_hidden_image_is_dropped() -> None:
+    containers = [{"name": "sidecar", "image": "ghcr.io/open-feature/flagd:v1"}]
+    deployment = {
+        "metadata": {"name": "sidecar"},
+        "spec": {"template": {"spec": {"containers": containers}}},
+    }
+
+    class OneDeployment:
+        def list(self, kind: ResourceKind, namespace: str, name: str | None) -> list[JsonObject]:
+            return [deployment]
+
+    result = K8sGetTool(OneDeployment()).run(K8sGetInput(kind="deployments"))
+    assert (result.deployments, result.total) == ([], 0)

@@ -20,21 +20,22 @@ to an absolute path. At startup `veil-mcp` asks the cluster who that kubeconfig 
 | Tool | Reads | Status |
 |---|---|---|
 | `k8s_get` | pods, deployments, services and events in a namespace (default `shop`) | done |
-| `query_metrics` | PromQL, instant and range | next PR |
-| `query_logs` | LogQL | next PR |
-| `search_traces` / `get_trace` | Tempo | next PR |
+| `query_metrics` | PromQL against Prometheus, over a range or at one instant | done |
+| `query_logs` | LogQL against Loki, only logs of `shop` | done |
+| `search_traces` | TraceQL against Tempo: id, root span, start and duration | done |
+| `get_trace` | one trace's spans: parent, timing, status, attributes, events | done |
 
 Every tool:
 
 - is annotated `readOnlyHint: true`, `destructiveHint: false`;
 - takes and returns Pydantic models, so MCP clients get an input and an output JSON schema;
-- caps its output: `max_items` (default 50, at most 200), long text cut with
-  `...[truncated]`, and `total` / `truncated` fields saying what was left out;
+- caps its output (see [Limits](#limits)), cuts long text with `...[truncated]`, and says what
+  was left out in `total` / `truncated`;
 - returns failures in an `error` field instead of raising:
 
 | `error.kind` | Meaning | `retryable` |
 |---|---|---|
-| `invalid_input` | the arguments break the contract; fix them | no |
+| `invalid_input` | the arguments break the contract, the query has an error (the backend's message is included) or its reply is over 5 MB; fix it | no |
 | `not_found` | the object does not exist, or is hidden from the agent | no |
 | `forbidden` | outside the agent's RBAC | no |
 | `unauthenticated` | the agent's token expired; a human runs `make agent-access` | no |
@@ -48,6 +49,31 @@ rejected by the MCP SDK before the tool runs, as a plain MCP error result.
 reason for pods; replicas, images, requests and limits for deployments. It leaves out env
 vars, args and annotations, which waste context and are where configuration secrets tend to
 hide.
+
+### Limits
+
+| Tool | Output (default / max) | Time range (default / max) |
+|---|---|---|
+| `k8s_get` | 50 / 200 objects, text of 500 characters | – |
+| `query_metrics` | 20 / 50 series, 60 points each | 30 min / 24 h |
+| `query_logs` | 50 / 200 lines of 500 characters, or series as above | 30 min / 6 h |
+| `search_traces` | 20 / 50 traces | 30 min / 6 h |
+| `get_trace` | 100 / 200 spans; 30 attributes of 200 characters and 5 events each | – |
+
+- Time is an optional `end` (default now) plus `lookback_minutes`. A fixed `end` makes a query
+  repeatable.
+- Series share one time grid (`first_time`, `step_seconds`, `values`) instead of a timestamp
+  per point. The step grows with the range.
+- For log lines and trace search, `total` is a lower bound when `truncated` is true: the
+  backends stop at the limit and do not count the rest.
+- When a trace is too long, spans with errors and then the slowest are kept.
+- A range inside the query itself (`[30d]`) is not capped. The 10 s timeout and the 5 MB
+  reply cap still apply.
+
+### Not pseudonymised yet
+
+These tools return telemetry as stored, including user ids and SQL text. The privacy gate must
+process every result before it reaches a frontier model.
 
 ## Access: what the cluster enforces
 
@@ -69,9 +95,15 @@ kubeconfig, outside Veil's code: if a tool had a bug, the cluster would still re
 **What the RBAC does not cover.** For the service proxy, RBAC restricts the verb (`get`) and
 the service, not the path. A GET can reach any path of the three backends, and GET is not
 always read-only: Loki also serves admin handlers such as `/flush` and `/ingester/shutdown`
-on GET. No tool uses the proxy yet; the telemetry tools must call fixed query paths only, and
-never discovery or status endpoints. Until then, "read-only" holds for Kubernetes objects,
-not for every backend path.
+on GET. So the telemetry adapter (`adapters/service_proxy.py`) has five hardcoded query paths
+and no method that takes one; a trace id, the only value that goes into a path, must be
+hexadecimal. "Read-only" is enforced by the cluster for Kubernetes objects, and by Veil's code
+for backend paths.
+
+**Logs are limited to `shop`, also by code.** Loki stores the logs of every namespace.
+`query_logs` adds `k8s_namespace_name="shop"` to each stream selector of the query. Syntax that
+could hide a selector from that rewrite (comments, single quotes) is refused. Metrics are not
+limited by namespace: node and cluster metrics are part of an investigation.
 
 ## Anti-cheat: flagd is invisible
 
@@ -85,7 +117,17 @@ and `forbidden` where the namespace is forbidden anyway. The agent cannot confir
 This is enforced by the tool's code, not the cluster. In the telemetry stores it is enforced
 at write time instead: the collector and Prometheus drop flagd series and spans (see
 [fault-injection.md](fault-injection.md)). Data written before that fix stays until retention
-expires, so the telemetry tools will also filter their output.
+expires, so the telemetry tools also filter their output:
+
+- series, log lines, spans, span events and trace matches that mention flagd are dropped, and
+  so are log lines where a service admits its injected fault;
+- children of a dropped span hang from its nearest visible ancestor, and `total` and the
+  trace's duration only cover what is shown;
+- label sets are removed from backend errors, which could otherwise quote hidden series.
+
+Queries that name flagd are not refused, because refusing would reveal that something is hidden:
+they run, and find nothing. The output filter cannot catch an aggregate without labels, such as
+`count(kube_pod_info{pod=~"fl.gd.*"})`; only the filters in the stores can.
 
 ## Trade-offs
 
@@ -96,6 +138,12 @@ expires, so the telemetry tools will also filter their output.
   cover every backend, and the policy names the services the agent may reach. The proxy adds
   a hop and puts the API server on the query path; on the deployment server, in-cluster
   clients may switch to direct URLs once the proxy limits are enforced another way.
+- **Direct HTTPS for telemetry, not `kubectl get --raw`.** kubectl replaces the backend's error
+  text with "unknown reason", and the agent needs it to correct a query. It also allows one
+  deadline for the whole reply and a size cap. The cost is a small TLS client that reads the
+  agent's token from its kubeconfig.
+- **Free-form queries, not fixed parameters.** They cover any investigation, at the price of
+  syntax errors and of the LogQL rewrite above.
 - **Hiding by name in the tools, not by the RBAC.** RBAC cannot filter list results by name.
   Moving flagd to its own namespace would make Kubernetes enforce it, but would change the
   system under test. The cost: a bug in the filter would show flagd's objects, though never
