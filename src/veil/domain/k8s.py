@@ -51,9 +51,14 @@ class PodSummary(_Frozen):
     name: str
     phase: str
     ready: bool
-    restarts: int
-    last_termination_reason: str | None = None
-    waiting_reason: str | None = None
+    restarts: int = Field(description="Restarts of all containers, init containers included.")
+    last_termination_reason: str | None = Field(
+        default=None,
+        description="Why a container last died, e.g. OOMKilled or Error; init containers count.",
+    )
+    waiting_reason: str | None = Field(
+        default=None, description="Why a container is not running, e.g. CrashLoopBackOff."
+    )
     started_at: str | None = None
 
 
