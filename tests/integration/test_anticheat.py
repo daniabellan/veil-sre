@@ -155,9 +155,9 @@ def test_no_flagd_attribute_values_in_tempo(window: tuple[int, int, list[str]], 
     for tag in sorted({t for s in tags["scopes"] for t in s["tags"]}):
         values = get(f"{TEMPO}/api/v2/search/tag/{scope}.{tag}/values", start=start, end=end)
         for value in values.get("tagValues", []):
-            if value.get("type") != "string" or not re.search(FLAGD, value["value"]):
+            if value.get("type") != "string" or not re.search(FLAGD, value.get("value", "")):
                 continue
-            q = f"{{{scope}.{tag}={json.dumps(value['value'])}}}"
+            q = f"{{{scope}.{tag}={json.dumps(value.get('value', ''))}}}"
             if get(f"{TEMPO}/api/search", q=q, start=start, end=end, limit=1).get("traces"):
                 leaked.append(f"{scope}.{tag}")
     assert sorted(set(leaked)) == []
