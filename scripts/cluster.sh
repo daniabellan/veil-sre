@@ -8,6 +8,7 @@
 #   scripts/cluster.sh demo    install/upgrade the OpenTelemetry Demo (namespace shop) and check its telemetry
 #   scripts/cluster.sh demo-down  uninstall the demo and delete its namespace
 #   scripts/cluster.sh shop    port-forward the demo shop to http://127.0.0.1:8080
+#   scripts/cluster.sh agent-access  apply the agent's read-only RBAC and write its kubeconfig
 #
 # Every kubectl/helm call targets the kind-veil context explicitly. Never another one.
 set -euo pipefail
@@ -21,6 +22,8 @@ HELM_DIR="${ROOT}/deploy/helm"
 GRAFANA_PORT="${GRAFANA_PORT:-3000}"
 SHOP_PORT="${SHOP_PORT:-8080}"
 DEMO_NAMESPACE="shop"
+AGENT_KUBECONFIG="${VEIL_AGENT_KUBECONFIG:-${ROOT}/.veil/agent.kubeconfig}"
+AGENT_TOKEN_TTL="${AGENT_TOKEN_TTL:-24h}"
 
 # Pinned charts: release|chart|repository|version
 CHARTS=(
@@ -256,6 +259,48 @@ cmd_grafana() {
   k -n "${NAMESPACE}" port-forward svc/kps-grafana "${GRAFANA_PORT}:80"
 }
 
+# The agent's tools authenticate as the veil-agent ServiceAccount, never as the developer.
+# The kubeconfig holds a short-lived token and is written with mode 600; it is never printed.
+cmd_agent_access() {
+  require kubectl
+  k get namespace "${DEMO_NAMESPACE}" >/dev/null 2>&1 || die "namespace ${DEMO_NAMESPACE} missing: run make demo first"
+  log "Applying the agent's read-only RBAC (deploy/rbac/veil-agent.yaml)"
+  k apply -f "${ROOT}/deploy/rbac/veil-agent.yaml" >/dev/null
+  local server ca token tmp
+  server="$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+  ca="$(k config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
+  # Plain assignments, so set -e stops here if kubectl fails, before any file is touched.
+  token="$(k -n veil create token veil-agent --duration "${AGENT_TOKEN_TTL}")"
+  [[ -n "${server}" && -n "${ca}" && -n "${token}" ]] || die "could not read the cluster or create the agent token"
+  mkdir -p "$(dirname "${AGENT_KUBECONFIG}")"
+  # Write a new file (mktemp creates it with mode 600) and move it into place: an existing
+  # kubeconfig is replaced only by a complete one, and never keeps looser permissions.
+  tmp="$(mktemp "${AGENT_KUBECONFIG}.XXXXXX")"
+  trap 'rm -f "${tmp:-}"; trap - RETURN' RETURN
+  cat >"${tmp}" <<KUBECONFIG
+apiVersion: v1
+kind: Config
+clusters:
+  - name: ${CONTEXT}
+    cluster:
+      server: ${server}
+      certificate-authority-data: ${ca}
+users:
+  - name: veil-agent
+    user:
+      token: ${token}
+contexts:
+  - name: ${CONTEXT}
+    context:
+      cluster: ${CONTEXT}
+      user: veil-agent
+      namespace: ${DEMO_NAMESPACE}
+current-context: ${CONTEXT}
+KUBECONFIG
+  mv -f "${tmp}" "${AGENT_KUBECONFIG}"
+  log "Agent kubeconfig written to ${AGENT_KUBECONFIG} (token valid ${AGENT_TOKEN_TTL})"
+}
+
 case "${1:-}" in
   up) cmd_up ;;
   down) cmd_down ;;
@@ -264,5 +309,6 @@ case "${1:-}" in
   demo) cmd_demo ;;
   demo-down) cmd_demo_down ;;
   shop) cmd_shop ;;
-  *) die "usage: $0 {up|down|smoke|grafana|demo|demo-down|shop}" ;;
+  agent-access) cmd_agent_access ;;
+  *) die "usage: $0 {up|down|smoke|grafana|demo|demo-down|shop|agent-access}" ;;
 esac

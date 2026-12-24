@@ -227,3 +227,6 @@ __marimo__/
 
 # Playwright MCP screenshots and snapshots
 .playwright-mcp/
+
+# Veil's local state, e.g. the agent's kubeconfig with a ServiceAccount token
+.veil/
