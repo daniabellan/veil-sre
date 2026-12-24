@@ -1,10 +1,13 @@
-# Identity of Veil's agent tools (F1-05). Everything the agent can read goes through this
-# ServiceAccount, so these rules are the real boundary, not the tools' code:
-# - read-only verbs only (get, list, watch);
+# Identity of Veil's agent tools (F1-05). Everything the agent reads goes through this
+# ServiceAccount. The cluster enforces these rules whatever the tools' code does:
+# - read-only verbs only (get, list, watch) on Kubernetes objects;
 # - no Secrets and no ConfigMaps anywhere: flagd's flags live in ConfigMaps (anti-cheat);
 # - no pods/log, pods/exec or other subresources: logs come from Loki;
 # - the API server's service proxy only for the three telemetry backends, by name, so the
 #   agent cannot call the shop's services or flagd directly.
+# Limit: for the proxy, RBAC restricts the verb and the service, not the path. A GET can reach
+# any path of those backends, including Loki's GET admin handlers (/flush,
+# /ingester/shutdown). The telemetry tools must call fixed query paths only.
 apiVersion: v1
 kind: Namespace
 metadata:

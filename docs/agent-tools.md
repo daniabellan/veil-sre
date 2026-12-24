@@ -31,6 +31,7 @@ Every tool:
 | `invalid_input` | the arguments break the contract; fix them | no |
 | `not_found` | the object does not exist, or is hidden from the agent | no |
 | `forbidden` | outside the agent's RBAC | no |
+| `unauthenticated` | the agent's token expired; a human runs `make agent-access` | no |
 | `timeout` | the backend took longer than 10 s; narrow the query | yes |
 | `backend_error` | the backend failed | yes |
 
@@ -42,7 +43,7 @@ reason for pods; replicas, images, requests and limits for deployments. It leave
 vars, args and annotations, which waste context and are where configuration secrets tend to
 hide.
 
-## Access: the RBAC is the boundary
+## Access: what the cluster enforces
 
 The tools authenticate as the ServiceAccount `veil/veil-agent`
 ([`deploy/rbac/veil-agent.yaml`](../deploy/rbac/veil-agent.yaml)), never as the developer:
@@ -59,13 +60,26 @@ refuses to start without it.
 `tests/integration/test_agent_access.py` checks each row with `kubectl` and the agent's
 kubeconfig, outside Veil's code: if a tool had a bug, the cluster would still refuse.
 
+**What the RBAC does not cover.** For the service proxy, RBAC restricts the verb (`get`) and
+the service, not the path. A GET can reach any path of the three backends, and GET is not
+always read-only: Loki also serves admin handlers such as `/flush` and `/ingester/shutdown`
+on GET. No tool uses the proxy yet; the telemetry tools must call fixed query paths only, and
+never discovery or status endpoints. Until then, "read-only" holds for Kubernetes objects,
+not for every backend path.
+
 ## Anti-cheat: flagd is invisible
 
 flagd injects the evaluation faults ([fault-injection.md](fault-injection.md)). The RBAC
 already blocks its ConfigMaps and its API, but its pod, service, deployment and events are
-ordinary objects in `shop`. The tools drop any object whose name, labels or (for events)
-message mention flagd, and asking for it by name returns the same `not_found` as a missing
-object, so the agent cannot even confirm it exists.
+ordinary objects in `shop`. `k8s_get` asks the cluster as usual and then drops any object
+whose name, labels or (for events) message mention flagd. A hidden object gets exactly the
+reply of a missing one: the same `not_found` for a named lookup, an empty list for events,
+and `forbidden` where the namespace is forbidden anyway. The agent cannot confirm it exists.
+
+This is enforced by the tool's code, not the cluster. In the telemetry stores it is enforced
+at write time instead: the collector and Prometheus drop flagd series and spans (see
+[fault-injection.md](fault-injection.md)). Data written before that fix stays until retention
+expires, so the telemetry tools will also filter their output.
 
 ## Trade-offs
 
@@ -78,4 +92,5 @@ object, so the agent cannot even confirm it exists.
   clients may switch to direct URLs once the proxy limits are enforced another way.
 - **Hiding by name in the tools, not by the RBAC.** RBAC cannot filter list results by name.
   Moving flagd to its own namespace would make Kubernetes enforce it, but would change the
-  system under test.
+  system under test. The cost: a bug in the filter would show flagd's objects, though never
+  its flags (those stay behind the ConfigMap rule).
