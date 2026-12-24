@@ -97,6 +97,18 @@ def summarize_service(obj: JsonObject) -> ServiceSummary:
     )
 
 
+def _event_last_seen(obj: JsonObject) -> str | None:
+    # Repeated events are deduplicated into a series; then the latest time is only there.
+    series = obj.get("series") or {}
+    seen = series.get("lastObservedTime") or obj.get("lastTimestamp") or obj.get("eventTime")
+    return str(seen) if seen else None
+
+
+def _event_count(obj: JsonObject) -> int:
+    series = obj.get("series") or {}
+    return int(series.get("count") or obj.get("count") or 1)
+
+
 def summarize_event(obj: JsonObject) -> EventSummary:
     involved = obj.get("involvedObject", {})
     return EventSummary(
@@ -104,8 +116,8 @@ def summarize_event(obj: JsonObject) -> EventSummary:
         reason=obj.get("reason", ""),
         object=f"{involved.get('kind', '')}/{involved.get('name', '')}",
         message=clip(obj.get("message", "")),
-        count=int(obj.get("count") or 1),
-        last_seen=obj.get("lastTimestamp") or obj.get("eventTime"),
+        count=_event_count(obj),
+        last_seen=_event_last_seen(obj),
     )
 
 
@@ -130,7 +142,7 @@ def _newest_first(kind: ResourceKind, objects: list[JsonObject]) -> list[JsonObj
         return sorted(objects, key=lambda o: o.get("metadata", {}).get("name", ""))
     return sorted(
         objects,
-        key=lambda o: o.get("lastTimestamp") or o.get("eventTime") or "",
+        key=lambda o: _event_last_seen(o) or "",
         reverse=True,
     )
 

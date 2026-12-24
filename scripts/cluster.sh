@@ -230,6 +230,8 @@ cmd_demo() {
   # a grpc readiness probe (see deploy/helm/opentelemetry-demo/values.yaml). Its templates
   # render any probe as given, so only the schema check is skipped.
   helm_install "${DEMO_NAMESPACE}" "${DEMO_CHART}" --skip-schema-validation
+  # demo-down deletes the namespace and with it the agent's RoleBinding there.
+  k apply -f "${ROOT}/deploy/rbac/veil-agent.yaml" >/dev/null
   log "Demo installed in $((SECONDS - start))s; checking its telemetry"
 
   GRAFANA_PID="$(start_grafana_forward)"
@@ -272,6 +274,10 @@ cmd_agent_access() {
   # Plain assignments, so set -e stops here if kubectl fails, before any file is touched.
   token="$(k -n veil create token veil-agent --duration "${AGENT_TOKEN_TTL}")"
   [[ -n "${server}" && -n "${ca}" && -n "${token}" ]] || die "could not read the cluster or create the agent token"
+  # Only ever replace a kubeconfig this command wrote, never e.g. a developer's admin one.
+  if [[ -e "${AGENT_KUBECONFIG}" ]] && ! grep -q '^  - name: veil-agent$' "${AGENT_KUBECONFIG}"; then
+    die "${AGENT_KUBECONFIG} exists and is not an agent kubeconfig; refusing to overwrite it"
+  fi
   mkdir -p "$(dirname "${AGENT_KUBECONFIG}")"
   # Write a new file (mktemp creates it with mode 600) and move it into place: an existing
   # kubeconfig is replaced only by a complete one, and never keeps looser permissions.

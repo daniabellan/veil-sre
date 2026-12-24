@@ -8,7 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from veil.adapters.kubectl_cluster_reader import KubectlClusterReader, KubectlError, classify
+from veil.adapters.kubectl_cluster_reader import (
+    AGENT_USER,
+    KubectlClusterReader,
+    KubectlError,
+    classify,
+    run_kubectl,
+)
 from veil.domain.tool_errors import ToolErrorKind, ToolFailure
 
 KUBECONFIG = Path("/tmp/agent.kubeconfig")
@@ -72,3 +78,21 @@ def test_kubectl_failure_raises_tool_failure() -> None:
 def test_expired_credentials_say_how_to_renew_them() -> None:
     error = classify("error: You must be logged in to the server (Unauthorized)")
     assert "make agent-access" in error.message
+
+
+def test_missing_kubectl_is_a_non_retryable_structured_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(KubectlError) as caught:
+        run_kubectl(["version"])
+    error = classify(caught.value.stderr)
+    assert (error.kind, error.retryable) == (ToolErrorKind.BACKEND_ERROR, False)
+
+
+def test_whoami_reads_the_identity_from_a_self_subject_review() -> None:
+    review = {"status": {"userInfo": {"username": AGENT_USER}}}
+    kubectl = FakeKubectl(json.dumps(review))
+    assert KubectlClusterReader(KUBECONFIG, kubectl).whoami() == AGENT_USER
+    assert kubectl.calls[0][:2] == ["--kubeconfig", str(KUBECONFIG)]
+    assert "whoami" in kubectl.calls[0]

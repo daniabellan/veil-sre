@@ -9,13 +9,20 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
-from veil.adapters.kubectl_cluster_reader import DEFAULT_KUBECONFIG, KubectlClusterReader
+from veil.adapters.kubectl_cluster_reader import (
+    AGENT_USER,
+    DEFAULT_KUBECONFIG,
+    KubectlClusterReader,
+)
 from veil.agent.tools.k8s import K8sGetTool
-from veil.domain.k8s import K8sGetResult, ResourceKind
+from veil.domain.k8s import DNS_NAME, MAX_ITEMS, K8sGetResult, ResourceKind
+from veil.domain.tool_errors import ToolFailure
 from veil.ports.cluster_reader import ClusterReader
 
 READ_ONLY = ToolAnnotations(
@@ -35,10 +42,21 @@ def build_server(cluster: ClusterReader) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def k8s_get(
-        kind: ResourceKind,
-        namespace: str = "shop",
-        name: str | None = None,
-        max_items: int = 50,
+        kind: Annotated[ResourceKind, Field(description="What to list.")],
+        namespace: Annotated[
+            str, Field(pattern=DNS_NAME, max_length=63, description="Kubernetes namespace.")
+        ] = "shop",
+        name: Annotated[
+            str | None,
+            Field(
+                pattern=DNS_NAME,
+                max_length=253,
+                description="One object by name; for events, the object they are about.",
+            ),
+        ] = None,
+        max_items: Annotated[
+            int, Field(ge=1, le=MAX_ITEMS, description="Maximum objects to return.")
+        ] = 50,
     ) -> K8sGetResult:
         """Summaries of Kubernetes pods, deployments, services or events in a namespace.
 
@@ -61,4 +79,15 @@ def main() -> None:
             f"{kubeconfig} not found: run `make agent-access` to create the agent's "
             "read-only credentials. The tools never use your own kubeconfig."
         )
-    build_server(KubectlClusterReader(kubeconfig)).run()
+    cluster = KubectlClusterReader(kubeconfig)
+    try:
+        user = cluster.whoami()
+    except ToolFailure as failure:
+        message = f"cannot check the identity of {kubeconfig}: {failure.error.message}"
+        raise SystemExit(message) from failure
+    if user != AGENT_USER:
+        raise SystemExit(
+            f"{kubeconfig} authenticates as {user!r}, not {AGENT_USER!r}: the tools only run "
+            "with the agent's own read-only credentials (`make agent-access`)."
+        )
+    build_server(cluster).run()

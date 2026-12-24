@@ -268,3 +268,17 @@ def test_init_containers_that_completed_normally_are_not_a_termination_reason() 
         None,
         True,
     )
+
+
+def test_deduplicated_events_report_their_series_count_and_time() -> None:
+    repeated = event("cart-1", "Readiness probe failed", "2026-12-13T09:00:00Z")
+    repeated.pop("count")
+    repeated["series"] = {"count": 57, "lastObservedTime": "2026-12-13T11:30:00.000000Z"}
+    newer_single = event("ad-1", "Started", "2026-12-13T11:00:00Z")
+    result = K8sGetTool(FakeCluster([newer_single, repeated])).run(K8sGetInput(kind="events"))
+    first = result.events[0]
+    assert (first.object, first.count, first.last_seen) == (
+        "Pod/cart-1",
+        57,
+        "2026-12-13T11:30:00.000000Z",
+    )
