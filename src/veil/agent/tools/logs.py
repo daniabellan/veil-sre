@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from veil.agent.tools.errors import invalid_input, safe_error
 from veil.agent.tools.metrics import Clock, utc_now
 from veil.agent.tools.series import iso, parse_series
+from veil.agent.tools.visible import Page, fetch_visible
 from veil.domain.k8s import clip
 from veil.domain.telemetry import LogLine, QueryLogsInput, QueryLogsResult
 from veil.domain.tool_errors import ToolError, ToolErrorKind, ToolFailure
@@ -18,6 +19,17 @@ from veil.ports.telemetry_reader import LogsReader
 
 NAMESPACE_MATCHER = 'k8s_namespace_name="shop"'
 _POSITIONS = f"(positions count the matcher {NAMESPACE_MATCHER} added to every selector)"
+
+
+MAX_FETCH = 5000  # Loki's default max_entries_limit_per_query
+
+
+class _MetricReply(Exception):
+    """The query was a metric query: its reply holds series, not lines."""
+
+    def __init__(self, data: JsonObject) -> None:
+        super().__init__()
+        self.data = data
 
 
 def _unsupported(what: str) -> ToolFailure:
@@ -98,15 +110,23 @@ class QueryLogsTool:
 
     def run(self, request: QueryLogsInput) -> QueryLogsResult:
         window = request.window(self._clock())
-        limit = request.max_lines + 1  # one more than asked tells whether there are more
         try:
             query = scope_to_shop(request.query)
         except ToolFailure as failure:
             return QueryLogsResult(error=failure.error)
-        try:
+
+        def fetch(limit: int) -> Page[LogLine]:
             data = self._logs.logs_range(query, window, limit)
             if data.get("resultType") != "streams":
-                parsed = parse_series(data, request.max_series, window.step)
+                raise _MetricReply(data)
+            streams = data.get("result") or []
+            return Page(sum(len(s.get("values", [])) for s in streams), _lines(streams))
+
+        try:
+            try:
+                found = fetch_visible(fetch, request.max_lines, MAX_FETCH)
+            except _MetricReply as reply:
+                parsed = parse_series(reply.data, request.max_series, window.step)
                 return QueryLogsResult(
                     **dict(parsed.table),
                     total=parsed.total,
@@ -114,10 +134,4 @@ class QueryLogsTool:
                 )
         except ToolFailure as failure:
             return QueryLogsResult(error=safe_error(failure.error, request.query, _POSITIONS))
-        streams = data.get("result") or []
-        lines = _lines(streams)
-        return QueryLogsResult(
-            lines=lines[: request.max_lines],
-            total=len(lines),
-            truncated=sum(len(s.get("values", [])) for s in streams) >= limit,
-        )
+        return QueryLogsResult(lines=found.items, total=found.total, truncated=found.truncated)

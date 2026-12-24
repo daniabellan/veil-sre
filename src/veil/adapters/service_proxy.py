@@ -9,10 +9,13 @@ hides the backend's error text: the agent needs it to correct its query.
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import json
 import re
+import socket
 import ssl
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -94,17 +97,22 @@ class HttpsTransport:
         credentials = load_credentials(self._kubeconfig)
         connection = self._connect(credentials)
         deadline = time.monotonic() + self._timeout_s
+        watchdog: threading.Timer | None = None
         try:
             connection.connect()
             sock = connection.sock
+            # A socket timeout restarts with every packet, so a slow trickle of headers could
+            # outlive it. The watchdog cuts the connection at the deadline whatever happens.
+            watchdog = threading.Timer(self._remaining(deadline), _cut, [sock])
+            watchdog.daemon = True
+            watchdog.start()
             headers = {"Authorization": f"Bearer {credentials.token}", "Accept": "application/json"}
             connection.request("GET", target, headers=headers)
-            sock.settimeout(self._remaining(deadline))
             response = connection.getresponse()
             body = bytearray()
             while True:
-                sock.settimeout(self._remaining(deadline))
                 chunk = response.read1(65536)
+                self._remaining(deadline)  # a cut connection can look like the end of the body
                 if not chunk:
                     return Reply(response.status, bytes(body))
                 body += chunk
@@ -114,16 +122,18 @@ class HttpsTransport:
                         f"the reply exceeds {self._max_bytes // 2**20} MB: aggregate, filter "
                         "or shorten the time range",
                     )
-        except TimeoutError as exc:
-            raise _failure(
-                ToolErrorKind.TIMEOUT,
-                f"no complete reply in {self._timeout_s:g} s: narrow the query",
-            ) from exc
         except (OSError, http.client.HTTPException) as exc:
+            if isinstance(exc, TimeoutError) or time.monotonic() >= deadline:
+                raise _failure(
+                    ToolErrorKind.TIMEOUT,
+                    f"no complete reply in {self._timeout_s:g} s: narrow the query",
+                ) from exc
             raise _failure(
                 ToolErrorKind.BACKEND_ERROR, f"cannot reach the cluster: {type(exc).__name__}"
             ) from exc
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
             connection.close()
 
     def _connect(self, credentials: _Credentials) -> http.client.HTTPConnection:
@@ -138,6 +148,12 @@ class HttpsTransport:
         if remaining <= 0:
             raise TimeoutError
         return remaining
+
+
+def _cut(sock: socket.socket) -> None:
+    # The base class's shutdown: SSLSocket's own would drop the TLS state under the reader.
+    with contextlib.suppress(OSError):
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
 def _error_text(body: bytes) -> str:

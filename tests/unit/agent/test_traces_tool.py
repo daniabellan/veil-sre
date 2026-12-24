@@ -174,3 +174,23 @@ def test_bad_trace_ids_never_reach_the_backend(trace_id: str) -> None:
     assert result.error is not None
     assert result.error.kind is ToolErrorKind.INVALID_INPUT
     assert telemetry.calls == []
+
+
+@pytest.mark.parametrize("max_traces", [1, 2, 3])
+def test_hidden_traces_do_not_show_in_total_or_truncated(max_traces: int) -> None:
+    shown = [found(str(i)) for i in range(2)]
+    hidden = [found(f"a{i}", rootServiceName="flagd") for i in range(6)]
+    assert search([*hidden, *shown], max_traces=max_traces) == search(shown, max_traces=max_traces)
+
+
+def test_events_left_out_are_counted_without_the_hidden_ones() -> None:
+    events = [{"name": "feature_flag"}, *[{"name": f"e{i}"} for i in range(9)]]
+    (only,) = get(trace(span(1, events=events))).spans
+    assert [e.name for e in only.events] == ["e0", "e1", "e2", "e3", "e4"]
+    assert only.events_dropped == 4
+
+
+def test_a_cycle_of_hidden_spans_does_not_give_away_an_id() -> None:
+    hidden = {"name": "flagd"}
+    result = get(trace(span(1, 2), {**span(2, 3), **hidden}, {**span(3, 2), **hidden}))
+    assert [(s.name, s.parent_id) for s in result.spans] == [("span-1", None)]

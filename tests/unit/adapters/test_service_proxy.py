@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import ssl
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -102,8 +104,8 @@ class _PlainTransport(HttpsTransport):
         )
 
 
-def _kubeconfig(path: Path, server: str) -> Path:
-    ca = base64.b64encode(b"fake CA").decode()
+def _kubeconfig(path: Path, server: str, ca_pem: bytes = b"fake CA") -> Path:
+    ca = base64.b64encode(ca_pem).decode()
     path.write_text(
         json.dumps(
             {
@@ -173,6 +175,24 @@ def test_a_reply_that_drips_forever_hits_the_deadline(serve: Serve) -> None:
     assert time.monotonic() - started < 2
 
 
+def test_headers_that_drip_forever_hit_the_deadline(serve: Serve) -> None:
+    def respond(handler: BaseHTTPRequestHandler) -> None:
+        try:
+            handler.wfile.write(b"HTTP/1.1 200 OK\r\n")
+            for i in range(60):
+                handler.wfile.write(f"X-{i}: y\r\n".encode())
+                handler.wfile.flush()
+                time.sleep(0.05)
+        except OSError:
+            pass
+
+    started = time.monotonic()
+    with pytest.raises(ToolFailure) as caught:
+        _PlainTransport(serve(respond), timeout_s=0.3)("/x")
+    assert caught.value.error.kind is ToolErrorKind.TIMEOUT
+    assert time.monotonic() - started < 1
+
+
 def test_oversized_replies_are_cut_off(serve: Serve) -> None:
     def respond(handler: BaseHTTPRequestHandler) -> None:
         handler.send_response(200)
@@ -204,3 +224,69 @@ def test_bad_credentials_never_quote_the_file(tmp_path: Path, text: str) -> None
 def test_the_token_is_never_sent_without_tls(tmp_path: Path) -> None:
     with pytest.raises(ToolFailure):
         service_proxy.load_credentials(_kubeconfig(tmp_path / "agent", "http://127.0.0.1:1"))
+
+
+def _self_signed(directory: Path, name: str) -> tuple[Path, Path]:
+    """A throwaway certificate for 127.0.0.1 and its key, made with the openssl CLI."""
+    cert, key = directory / f"{name}.crt", directory / f"{name}.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+         "-nodes", "-days", "1", "-subj", f"/CN={name}", "-addext", "subjectAltName=IP:127.0.0.1",
+         "-keyout", str(key), "-out", str(cert)],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    return cert, key
+
+
+@pytest.mark.parametrize(("trusted", "drip"), [(True, False), (True, True), (False, False)])
+def test_only_a_server_with_the_kubeconfigs_ca_gets_the_token(
+    tmp_path: Path, trusted: bool, drip: bool
+) -> None:
+    cert, key = _self_signed(tmp_path, "server")
+    other, _ = _self_signed(tmp_path, "other")
+    requests: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.headers["Authorization"])
+            try:
+                self.wfile.write(b"HTTP/1.0 200 OK\r\n")
+                for _ in range(60 if drip else 0):
+                    self.wfile.write(b"X: y\r\n")
+                    time.sleep(0.05)
+                self.wfile.write(b"\r\nok")
+            except OSError:
+                pass
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    class Server(ThreadingHTTPServer):
+        def handle_error(self, request: Any, client_address: Any) -> None:
+            pass  # the refused handshake
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = Server(("127.0.0.1", 0), Handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    ca = cert if trusted else other
+    kubeconfig = _kubeconfig(
+        tmp_path / "agent", f"https://127.0.0.1:{server.server_port}", ca.read_bytes()
+    )
+    transport = HttpsTransport(kubeconfig, timeout_s=0.5)
+    started = time.monotonic()
+    try:
+        if trusted and not drip:
+            assert transport("/x") == Reply(200, b"ok")
+        else:
+            with pytest.raises(ToolFailure) as caught:
+                transport("/x")
+            expected = ToolErrorKind.TIMEOUT if drip else ToolErrorKind.BACKEND_ERROR
+            assert caught.value.error.kind is expected
+            assert time.monotonic() - started < 1.5
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert requests == ([f"Bearer {TOKEN}"] if trusted else [])

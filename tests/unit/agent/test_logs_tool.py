@@ -139,3 +139,12 @@ def test_the_range_is_capped_at_six_hours() -> None:
 def test_a_line_from_another_namespace_is_dropped() -> None:
     labels = {"service_name": "loki", "k8s_namespace_name": "observability"}
     assert ask(streams((labels, 1, "x"))) == ask(streams())
+
+
+@pytest.mark.parametrize("max_lines", [1, 2, 3, 4])
+def test_hidden_lines_do_not_show_in_total_or_truncated(max_lines: int) -> None:
+    shown = [(CART, 10 - i, f"line {i}") for i in range(3)]
+    hidden = [(CART, 100 + i, "flagd") for i in range(6)]
+    with_hidden = ask(streams(*hidden, *shown), max_lines=max_lines)
+    assert with_hidden == ask(streams(*shown), max_lines=max_lines)
+    assert with_hidden.truncated is (max_lines < 3)

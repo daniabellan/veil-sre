@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from veil.agent.tools.errors import invalid_input, safe_error
 from veil.agent.tools.metrics import Clock, utc_now
 from veil.agent.tools.series import iso
+from veil.agent.tools.visible import Page, fetch_visible
 from veil.domain.k8s import TRUNCATION_MARK, clip
 from veil.domain.telemetry import (
     MAX_ATTRIBUTE_TEXT,
@@ -28,6 +29,8 @@ from veil.domain.tool_errors import ToolError, ToolErrorKind, ToolFailure
 from veil.domain.visibility import mentions_hidden
 from veil.ports.cluster_reader import JsonObject
 from veil.ports.telemetry_reader import TracesReader
+
+MAX_FETCH = 1000
 
 _STATUS: dict[Any, Literal["ok", "error"]] = {
     "STATUS_CODE_OK": "ok",
@@ -50,20 +53,19 @@ class SearchTracesTool:
         return self.run(request)
 
     def run(self, request: SearchTracesInput) -> SearchTracesResult:
-        limit = request.max_traces + 1  # one more than asked tells whether there are more
         window = request.window(self._clock())
+
+        def fetch(limit: int) -> Page[TraceSummary]:
+            traces = self._traces.search_traces(request.query, window, limit)
+            # Tempo adds the attributes used in the query to each match, so checking the whole
+            # document also drops traces that matched on a hidden attribute.
+            return Page(len(traces), [_summarize(t) for t in traces if not mentions_hidden(t)])
+
         try:
-            found = self._traces.search_traces(request.query, window, limit)
+            found = fetch_visible(fetch, request.max_traces, MAX_FETCH)
         except ToolFailure as failure:
             return SearchTracesResult(error=safe_error(failure.error, request.query))
-        # Tempo adds the attributes used in the query to each match, so checking the whole
-        # document also drops traces that matched on a hidden attribute.
-        visible = [_summarize(t) for t in found if not mentions_hidden(t)]
-        return SearchTracesResult(
-            traces=visible[: request.max_traces],
-            total=len(visible),
-            truncated=len(found) >= limit,
-        )
+        return SearchTracesResult(traces=found.items, total=found.total, truncated=found.truncated)
 
 
 def _summarize(trace: JsonObject) -> TraceSummary:
@@ -150,6 +152,9 @@ def _visible_parent(span: _Span, by_id: dict[str, _Span]) -> str | None:
     while parent in by_id and by_id[parent].hidden and parent not in seen:
         seen.add(parent)
         parent = by_id[parent].parent_id
+    # Still hidden: a malformed trace where hidden spans are each other's parents.
+    if parent in seen or (parent in by_id and by_id[parent].hidden):
+        return None
     return parent or None
 
 
@@ -167,7 +172,7 @@ def _events(span: _Span, origin: int) -> list[SpanEvent]:
         events.append(
             SpanEvent(name=raw.get("name", ""), offset_ms=offset, attributes=_limited(attributes))
         )
-    return events[:MAX_SPAN_EVENTS]
+    return events
 
 
 class GetTraceTool:
@@ -214,6 +219,7 @@ class GetTraceTool:
     @staticmethod
     def _summary(span: _Span, by_id: dict[str, _Span], origin: int) -> SpanSummary:
         message = span.raw.get("status", {}).get("message")
+        events = _events(span, origin)
         kind = span.raw.get("kind")
         return SpanSummary(
             span_id=span.span_id,
@@ -227,5 +233,6 @@ class GetTraceTool:
             status=span.status,
             status_message=clip(message) if message else None,
             attributes=_limited(span.attributes),
-            events=_events(span, origin),
+            events=events[:MAX_SPAN_EVENTS],
+            events_dropped=max(0, len(events) - MAX_SPAN_EVENTS),
         )

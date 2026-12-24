@@ -66,7 +66,10 @@ hide.
   per point. The step grows with the range.
 - For log lines and trace search, `total` is a lower bound when `truncated` is true: the
   backends stop at the limit and do not count the rest.
-- When a trace is too long, spans with errors and then the slowest are kept.
+- When a trace is too long, spans with errors and then the slowest are kept. `events_dropped`
+  counts the events left out of a span.
+- `total` and `truncated` ignore hidden entries: if some took up part of a reply, a larger one
+  is fetched.
 - A range inside the query itself (`[30d]`) is not capped. The 10 s timeout and the 5 MB
   reply cap still apply.
 
@@ -126,8 +129,14 @@ expires, so the telemetry tools also filter their output:
 - label sets are removed from backend errors, which could otherwise quote hidden series.
 
 Queries that name flagd are not refused, because refusing would reveal that something is hidden:
-they run, and find nothing. The output filter cannot catch an aggregate without labels, such as
-`count(kube_pod_info{pod=~"fl.gd.*"})`; only the filters in the stores can.
+they run, and find nothing.
+
+**The stores are the real barrier; the output filter is not.** It only catches hidden words that
+appear verbatim in a result. A query can return data derived from hidden series without them: an
+aggregate (`count(kube_pod_info{pod=~"fl.gd.*"})`), labels or text rewritten with `label_replace`,
+`label_format` or `line_format`, a join on a hidden series, or TraceQL's structural operators. So
+flagd data must never be stored, and an evaluation must not run while data older than the store
+filters is still in retention (2 days in Prometheus, 24 h in Tempo, in the dev cluster).
 
 ## Trade-offs
 

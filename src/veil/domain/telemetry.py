@@ -162,6 +162,7 @@ class SpanSummary(_Frozen):
     status_message: str | None = None
     attributes: dict[str, str] = {}
     events: list[SpanEvent] = []
+    events_dropped: int = Field(default=0, description="Later events left out of `events`.")
 
 
 class GetTraceResult(_Frozen):
