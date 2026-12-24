@@ -27,22 +27,30 @@ def _str_map(value: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
 
 
+def _termination_reason(container: JsonObject, *, init: bool) -> str | None:
+    """Why a container last died: its current state first (a first OOM kill is only there
+    until the restart), then its previous one. An init container that exited normally
+    (Completed) did its job, so that is not a failure."""
+    for state in (container.get("state", {}), container.get("lastState", {})):
+        reason = (state.get("terminated") or {}).get("reason")
+        if reason and not (init and reason == "Completed"):
+            return str(reason)
+    return None
+
+
 def summarize_pod(obj: JsonObject) -> PodSummary:
     status = obj.get("status", {})
     containers = status.get("containerStatuses") or []
-    terminated = next(
-        (
-            c["lastState"]["terminated"].get("reason")
-            for c in containers
-            if c.get("lastState", {}).get("terminated")
-        ),
-        None,
-    )
+    init_containers = status.get("initContainerStatuses") or []
+    # Init containers go first: while one fails, the main containers only wait for it.
+    tagged = [(c, True) for c in init_containers] + [(c, False) for c in containers]
+    terminated = next((r for c, init in tagged if (r := _termination_reason(c, init=init))), None)
     waiting = next(
         (
-            c["state"]["waiting"].get("reason")
-            for c in containers
-            if c.get("state", {}).get("waiting")
+            str(c["state"]["waiting"].get("reason"))
+            for c, _ in tagged
+            if c.get("state", {}).get("waiting", {}).get("reason")
+            and c["state"]["waiting"]["reason"] != "PodInitializing"
         ),
         None,
     )
@@ -50,7 +58,7 @@ def summarize_pod(obj: JsonObject) -> PodSummary:
         name=obj["metadata"]["name"],
         phase=status.get("phase", "Unknown"),
         ready=bool(containers) and all(c.get("ready", False) for c in containers),
-        restarts=sum(int(c.get("restartCount", 0)) for c in containers),
+        restarts=sum(int(c.get("restartCount", 0)) for c, _ in tagged),
         last_termination_reason=terminated,
         waiting_reason=waiting,
         started_at=status.get("startTime"),

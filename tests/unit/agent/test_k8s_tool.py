@@ -200,3 +200,71 @@ def test_invalid_arguments_become_invalid_input() -> None:
         result = tool.call(arguments)
         assert result.error is not None, arguments
         assert result.error.kind is ToolErrorKind.INVALID_INPUT
+
+
+def summarize(**status: Any) -> Any:
+    result = K8sGetTool(FakeCluster([pod("email-1", **status)])).run(K8sGetInput(kind="pods"))
+    (summary,) = result.pods
+    return summary
+
+
+def test_a_first_oom_kill_still_in_the_current_state_is_reported() -> None:
+    # Right after the first OOM kill, before the restart, the reason is only in state.
+    summary = summarize(
+        phase="Running",
+        containerStatuses=[
+            {"ready": False, "restartCount": 0, "state": {"terminated": {"reason": "OOMKilled"}}}
+        ],
+    )
+    assert summary.last_termination_reason == "OOMKilled"
+
+
+def test_the_current_termination_wins_over_the_previous_one() -> None:
+    summary = summarize(
+        phase="Running",
+        containerStatuses=[
+            {
+                "ready": False,
+                "restartCount": 1,
+                "state": {"terminated": {"reason": "OOMKilled"}},
+                "lastState": {"terminated": {"reason": "Unknown"}},
+            }
+        ],
+    )
+    assert summary.last_termination_reason == "OOMKilled"
+
+
+def test_a_crash_looping_init_container_is_reported() -> None:
+    summary = summarize(
+        phase="Pending",
+        initContainerStatuses=[
+            {
+                "ready": False,
+                "restartCount": 4,
+                "state": {"waiting": {"reason": "CrashLoopBackOff"}},
+                "lastState": {"terminated": {"reason": "Error"}},
+            }
+        ],
+        containerStatuses=[
+            {"ready": False, "restartCount": 0, "state": {"waiting": {"reason": "PodInitializing"}}}
+        ],
+    )
+    assert summary.waiting_reason == "CrashLoopBackOff"
+    assert summary.last_termination_reason == "Error"
+    assert summary.restarts == 4
+    assert summary.ready is False
+
+
+def test_init_containers_that_completed_normally_are_not_a_termination_reason() -> None:
+    summary = summarize(
+        phase="Running",
+        initContainerStatuses=[
+            {"ready": True, "restartCount": 0, "state": {"terminated": {"reason": "Completed"}}}
+        ],
+        containerStatuses=[{"ready": True, "restartCount": 0, "state": {"running": {}}}],
+    )
+    assert (summary.last_termination_reason, summary.waiting_reason, summary.ready) == (
+        None,
+        None,
+        True,
+    )
