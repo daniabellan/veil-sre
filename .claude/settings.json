@@ -1,8 +1,12 @@
 {
+  "model": "claude-opus-5-5",
+  "effortLevel": "medium",
   "permissions": {
+    "disableBypassPermissionsMode": "disable",
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(./.veil/**)",
       "Read(//mnt/c/**)",
       "Read(~/.kube/**)",
       "Read(~/.ssh/**)",
