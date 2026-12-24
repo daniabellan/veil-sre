@@ -105,7 +105,9 @@ Nothing is published to GitHub without the human's approval: show it and wait.
 ### Close-out
 Owned by the coordinator, after the human merges a PR:
 1. Remove the worktree: `orca worktree rm --worktree branch:<branch>` (the local branch is kept; add
-   `--delete-branch` to delete it once Orca proves it merged).
+   `--delete-branch` to delete it once Orca proves it merged). The remote branch is deleted by GitHub on
+   merge (repository setting *Automatically delete head branches*). Delete any branch left over only after
+   checking that its PR is merged and it has no commits missing from `main`.
 2. For each child: `orca worktree set --worktree <child> --no-parent`, then tell its agent to rebase onto
    `main` (`orca orchestration send`). With no agent open, start one with `orca agent launch`.
 3. Update the handoff notes that named the removed worktree or branch, and say where follow-up work for the
