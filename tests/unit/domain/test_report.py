@@ -10,6 +10,7 @@ from veil.domain.report import (
     Evidence,
     FaultType,
     Hypothesis,
+    HypothesisEvent,
     HypothesisStatus,
     Mitigation,
     MitigationAction,
@@ -39,6 +40,18 @@ def report(**changes: Any) -> Report:
                 statement="cart is not ready",
                 status=HypothesisStatus.VALIDATED,
                 evidence=(Evidence(call_ids=("t3",), claim="cart pod is NotReady"),),
+            ),
+        ),
+        "events": (
+            HypothesisEvent(
+                step=1, hypothesis_id="h1", from_status=None, to_status=HypothesisStatus.OPEN
+            ),
+            HypothesisEvent(
+                step=2,
+                hypothesis_id="h1",
+                from_status=HypothesisStatus.OPEN,
+                to_status=HypothesisStatus.VALIDATED,
+                evidence=Evidence(call_ids=("t3",), claim="cart pod is NotReady"),
             ),
         ),
         "budget": Budget(),
@@ -76,7 +89,11 @@ def test_root_cause_must_rest_on_an_existing_hypothesis() -> None:
 def test_no_root_cause_is_a_valid_answer() -> None:
     draft = ReportDraft(summary="No cause was confirmed before the budget ran out.")
     partial = report(
-        outcome=Outcome.PARTIAL, stop_reason=StopReason.STEPS, draft=draft, hypotheses=()
+        outcome=Outcome.PARTIAL,
+        stop_reason=StopReason.STEPS,
+        draft=draft,
+        hypotheses=(),
+        events=(),
     )
     assert partial.draft.root_cause is None
 
@@ -114,3 +131,51 @@ def test_draft_schema_forbids_extra_fields() -> None:
     assert schema["additionalProperties"] is False
     with pytest.raises(ValidationError):
         ReportDraft.model_validate({"summary": "s", "verdict": "x"})
+
+
+OPEN, VALIDATED = HypothesisStatus.OPEN, HypothesisStatus.VALIDATED
+PROPOSED = HypothesisEvent(step=1, hypothesis_id="h1", from_status=None, to_status=OPEN)
+PROOF = Evidence(call_ids=("t3",), claim="cart pod is NotReady")
+
+
+def test_history_must_end_where_the_hypothesis_is() -> None:
+    with pytest.raises(ValidationError, match="events end at open"):
+        report(events=(PROPOSED,))
+
+
+def test_history_must_start_with_an_open_proposal() -> None:
+    skipped = HypothesisEvent(
+        step=1, hypothesis_id="h1", from_status=None, to_status=VALIDATED, evidence=PROOF
+    )
+    with pytest.raises(ValidationError, match="proposed open"):
+        report(events=(skipped,))
+
+
+def test_every_change_cites_evidence() -> None:
+    bare = HypothesisEvent(step=2, hypothesis_id="h1", from_status=OPEN, to_status=VALIDATED)
+    with pytest.raises(ValidationError, match="cites no evidence"):
+        report(events=(PROPOSED, bare))
+
+
+def test_events_must_chain() -> None:
+    jump = HypothesisEvent(
+        step=2,
+        hypothesis_id="h1",
+        from_status=HypothesisStatus.INVALIDATED,
+        to_status=VALIDATED,
+        evidence=PROOF,
+    )
+    with pytest.raises(ValidationError, match="starts from invalidated"):
+        report(events=(PROPOSED, jump))
+
+
+def test_events_must_be_about_known_hypotheses() -> None:
+    other = HypothesisEvent(step=1, hypothesis_id="h2", from_status=None, to_status=OPEN)
+    with pytest.raises(ValidationError, match="unknown hypotheses"):
+        report(events=(*report().events, other))
+
+
+def test_a_closed_hypothesis_needs_evidence() -> None:
+    closed = Hypothesis(id="h1", statement="cart is not ready", status=VALIDATED)
+    with pytest.raises(ValidationError, match="without evidence"):
+        report(hypotheses=(closed,))

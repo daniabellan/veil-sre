@@ -39,13 +39,31 @@ detector (F1-08) and the model-call spans (F1-07) attach there, without touching
 | 5 | `backend_error`: the loop retries once after ~2 s, then the model gets the error. `timeout`: straight to the model. | A transient blip should not cost a model step; a timeout usually means the query is too broad. Retries appear in the trace. |
 | 5 | `invalid_input`: the backend's message goes to the model. After 3 failures in a row on one tool, a fixed syntax reminder for that tool is added. The tool is never disabled. | Losing a tool would cripple the investigation; the no-progress rule ends hopeless loops. |
 | 5 | `unauthenticated`, veil-mcp dying, or a provider error left after the SDK's retries: abort, outcome `failed`. `forbidden` goes to the model. | Infrastructure failures are excluded from accuracy instead of counted as agent failures. The tools also answer `forbidden` for namespaces the agent may not read, which is the model's mistake. |
-| 5 | `truncated` results get a hint ("50 of 340 shown: narrow the query"). A result over ~10k estimated tokens (characters / 4) is replaced by an error asking for a smaller `max_*` or `lookback`. | At the current maxima a single result can exceed 25k tokens. Cut JSON misleads more than it helps. |
+| 5 | `truncated` results get a hint ("50 of 340 shown: narrow the query"). A result over ~10k estimated tokens (characters / 3, see below) is replaced by an error asking for a smaller `max_*` or `lookback`. | At the current maxima a single result can exceed 25k tokens. Cut JSON misleads more than it helps. |
 | 6 | The loop reaches tools through a `ToolGateway` port: an MCP client of veil-mcp for runs, an in-memory fake for tests. Local notebook tools are merged into the same list. | The identity check and the flagd filter stay in veil-mcp only; tool schemas have one source; tools can be deployed apart in F5. The loop becomes async, and parallel tool calls run concurrently. |
 | 7 | Outcome `completed` / `partial` / `failed`, stop reason, spend against budget. | Needed by the eval (F1-08) and by the reader. |
 | 7 | Root cause: component (a Kubernetes name, same pattern as the oracle), fault type from Veil's own list in `domain/` with the oracle's values plus `other`, and a free-text explanation. Present only if it points to a `validated` hypothesis. | Exact grading without making `domain/` import from `eval/`. No validated hypothesis → no root cause, rather than an invented one. |
 | 7 | Mitigation: action + target + rationale, plus a plain explanation. Never applied; in F5 it becomes a pull request. | Gradable and ready to turn into a PR. |
 | 7 | Evidence is cited by call id and claim only. Raw data stays in the trace. | Reports go to `results/`, and the baseline is committed: excerpts could carry canaries or user data into a public file. |
 | 7 | Confidence 0–1 on the root cause. Impact: affected services, user-facing or not, estimated start, plus free text. | Allows measuring calibration and time to detection. |
+
+## Contract details
+
+How the contracts in `domain/` apply the decisions above:
+
+- **Worst case of a call:** every prompt token at the dearest prompt rate (a cache write costs
+  1.25× plain input), plus the full `max_tokens` at the output rate.
+- **The report call's reserve** assumes its prompt is the next call's prompt plus that call's
+  `max_tokens` plus `report_headroom_tokens` (20k) for the tool results in between. The loop
+  checks again once a turn's results are known, at their real size.
+- **The report call is exempt from the 100k prompt limit:** it must happen even when the
+  context limit is what stopped the run. Its cost is still covered by the reserve.
+- **Token estimate:** characters / 3, which leans high for dense JSON. It is used only for text
+  the provider has not counted yet; everything else uses the provider's reported usage.
+- **Mitigation target:** `deployment/`, `pod/`, `service/` or `node/` plus a Kubernetes name. No
+  namespace: the agent only reads `shop`.
+- **A report is checked whole:** every hypothesis has its full history of events, each change
+  cites evidence, the last event matches its status, and a closed hypothesis has evidence.
 
 ## Open questions, to revisit with the first real runs
 

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MTOK = Decimal(1_000_000)
-CHARS_PER_TOKEN = 4
+CHARS_PER_TOKEN = 3  # conservative: dense JSON runs close to 3 characters per token
 
 
 class _Frozen(BaseModel):
@@ -46,7 +47,8 @@ def outcome_of(reason: StopReason) -> Outcome:
 
 
 def estimate_tokens(text: str) -> int:
-    """A cheap upper-leaning estimate, without calling a token-counting API."""
+    """A cheap estimate that leans high, without calling a token-counting API. The loop uses
+    it only for text added since the provider last reported its own count."""
     return -(-len(text) // CHARS_PER_TOKEN)
 
 
@@ -81,6 +83,14 @@ class ModelPrice(_Frozen):
     long_prompt_threshold: int | None = Field(default=None, gt=0)
     long_prompt: Rates | None = None
 
+    @model_validator(mode="after")
+    def _long_prompt_complete(self) -> Self:
+        if (self.long_prompt_threshold is None) != (self.long_prompt is None):
+            raise ValueError(
+                "long_prompt_threshold and long_prompt go together: give both or neither"
+            )
+        return self
+
     def rates_for(self, prompt_tokens: int) -> Rates:
         if (
             self.long_prompt is not None
@@ -101,9 +111,11 @@ class ModelPrice(_Frozen):
         return total / MTOK
 
     def worst_case(self, prompt_tokens: int, max_output_tokens: int) -> Decimal:
-        """Most a call can cost: every input token uncached, and the full output allowance."""
+        """Most a call can cost: every prompt token at the dearest prompt rate (a cache write
+        costs more than plain input), and the full output allowance."""
         r = self.rates_for(prompt_tokens)
-        return (prompt_tokens * r.input + max_output_tokens * r.output) / MTOK
+        prompt_rate = max(r.input, r.cache_write, r.cache_read)
+        return (prompt_tokens * prompt_rate + max_output_tokens * r.output) / MTOK
 
 
 class Budget(_Frozen):
@@ -172,7 +184,13 @@ def reserve(budget: Budget, price: ModelPrice, next_prompt_tokens: int) -> Decim
     """Worst-case cost of the next call plus the report call that may follow it."""
     call = price.worst_case(next_prompt_tokens, budget.max_output_tokens)
     report_prompt = next_prompt_tokens + budget.max_output_tokens + budget.report_headroom_tokens
-    return call + price.worst_case(report_prompt, budget.max_output_tokens)
+    return call + report_cost(budget, price, report_prompt)
+
+
+def report_cost(budget: Budget, price: ModelPrice, report_prompt_tokens: int) -> Decimal:
+    """Worst-case cost of the report call with a prompt of this size. The loop checks it again
+    once a turn's results are known, since several large results can outgrow the headroom."""
+    return price.worst_case(report_prompt_tokens, budget.max_output_tokens)
 
 
 def budget_note(budget: Budget, spend: Spend, elapsed_s: float) -> str:

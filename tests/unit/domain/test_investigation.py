@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from veil.domain.investigation import (
     Budget,
@@ -16,6 +17,7 @@ from veil.domain.investigation import (
     budget_note,
     estimate_tokens,
     outcome_of,
+    report_cost,
     reserve,
 )
 
@@ -119,9 +121,41 @@ def test_reserve_prices_the_report_at_long_rates_when_its_prompt_crosses() -> No
 
 def test_estimate_rounds_up() -> None:
     assert estimate_tokens("") == 0
-    assert estimate_tokens("abcde") == 2
+    assert estimate_tokens("abcd") == 2  # three characters per token, rounded up
 
 
 def test_budget_note_shows_spend_against_limits() -> None:
     note = budget_note(Budget(), Spend(steps=4, cost_usd=Decimal("0.0123")), 75.6)
     assert note == "Budget: step 4 of 25; spent $0.0123 of $0.25; 75 s of 600 s."
+
+
+def test_worst_case_prices_the_prompt_at_the_dearest_prompt_rate() -> None:
+    # Haiku-like rates: a cache write (0.125) costs more than plain input (0.10).
+    price = ModelPrice(
+        standard=Rates(
+            input=Decimal("0.10"),
+            output=Decimal("0.50"),
+            cache_read=Decimal("0.01"),
+            cache_write=Decimal("0.125"),
+        )
+    )
+    all_written = Usage(input_tokens=0, output_tokens=16_000, cache_creation_input_tokens=50_000)
+    assert price.cost(all_written) <= price.worst_case(50_000, 16_000)
+    assert price.worst_case(50_000, 16_000) == Decimal("0.01425")
+
+
+def test_long_prompt_rates_need_their_threshold() -> None:
+    one = Decimal(1)
+    rates = Rates(input=one, output=one, cache_read=one, cache_write=one)
+    with pytest.raises(ValidationError, match="give both or neither"):
+        ModelPrice(standard=rates, long_prompt_threshold=100_000)
+    with pytest.raises(ValidationError, match="give both or neither"):
+        ModelPrice(standard=rates, long_prompt=rates)
+
+
+def test_report_cost_is_the_report_part_of_the_reserve() -> None:
+    budget = Budget()
+    report_prompt = 50_000 + budget.max_output_tokens + budget.report_headroom_tokens
+    assert reserve(budget, PRICE, 50_000) == PRICE.worst_case(
+        50_000, budget.max_output_tokens
+    ) + report_cost(budget, PRICE, report_prompt)

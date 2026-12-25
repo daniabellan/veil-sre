@@ -150,4 +150,34 @@ class Report(_Frozen):
                     f"root cause rests on {cause.hypothesis_id}, which is not a validated "
                     "hypothesis"
                 )
+        _check_history(self.hypotheses, self.events)
         return self
+
+
+def _check_history(hypotheses: tuple[Hypothesis, ...], events: tuple[HypothesisEvent, ...]) -> None:
+    """The events tell each hypothesis's whole story, and the hypotheses are where it ended:
+    proposed open, every change backed by evidence, the last status the current one."""
+    status: dict[str, HypothesisStatus] = {}
+    for event in events:
+        current = status.get(event.hypothesis_id)
+        if event.from_status is not current:
+            raise ValueError(
+                f"event for {event.hypothesis_id} starts from {event.from_status}, "
+                f"but the hypothesis was {current}"
+            )
+        if current is None and event.to_status is not HypothesisStatus.OPEN:
+            raise ValueError(f"{event.hypothesis_id} must be proposed open")
+        if current is not None and event.evidence is None:
+            raise ValueError(f"the change of {event.hypothesis_id} cites no evidence")
+        status[event.hypothesis_id] = event.to_status
+    for hypothesis in hypotheses:
+        if status.get(hypothesis.id) is not hypothesis.status:
+            raise ValueError(
+                f"{hypothesis.id} is {hypothesis.status}, but its events end at "
+                f"{status.get(hypothesis.id)}"
+            )
+        if hypothesis.status is not HypothesisStatus.OPEN and not hypothesis.evidence:
+            raise ValueError(f"{hypothesis.id} is {hypothesis.status} without evidence")
+    unknown = set(status) - {h.id for h in hypotheses}
+    if unknown:
+        raise ValueError(f"events for unknown hypotheses: {sorted(unknown)}")
