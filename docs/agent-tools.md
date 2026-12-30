@@ -136,7 +136,8 @@ appear verbatim in a result. A query can return data derived from hidden series 
 aggregate (`count(kube_pod_info{pod=~"fl.gd.*"})`), labels or text rewritten with `label_replace`,
 `label_format` or `line_format`, a join on a hidden series, or TraceQL's structural operators. So
 flagd data must never be stored, and an evaluation must not run while data older than the store
-filters is still in retention (2 days in Prometheus, 24 h in Tempo, in the dev cluster).
+filters is still in retention (2 days in Prometheus and Loki, 24 h in
+Tempo, in the dev cluster).
 
 ## Trade-offs
 

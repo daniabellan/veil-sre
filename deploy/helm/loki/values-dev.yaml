@@ -1,9 +1,18 @@
-# Development (kind) overrides: one replica, local filesystem storage.
+# Development (kind) overrides: one replica, local filesystem storage, short retention.
 loki:
   commonConfig:
     replication_factor: 1
   storage:
     type: filesystem
+  # Loki keeps logs forever by default, so lines stored before an anti-cheat rule would never
+  # leave. Same window as Prometheus.
+  limits_config:
+    retention_period: 48h
+    # Hides expired lines at once: the compactor deletes them hours later.
+    max_query_lookback: 48h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
   schemaConfig:
     configs:
       - from: "2026-01-01"

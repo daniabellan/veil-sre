@@ -137,6 +137,11 @@ def test_no_flag_attributes_in_tempo(window: tuple[int, int, list[str]], scope: 
         '{span.net.peer.name=~"(?i).*(flagd|flagservice|ofrep).*"}',
         '{span.upstream_cluster=~"(?i).*(flagd|flagservice|ofrep).*"}',
         '{span.upstream_cluster.name=~"(?i).*(flagd|flagservice|ofrep).*"}',
+        # Failed calls to flagd, whose error text names it.
+        '{span.dns.error_message=~"(?i).*(flagd|flagservice|ofrep).*"}',
+        '{statusMessage=~"(?i).*(flagd|flagservice|ofrep).*"}',
+        '{event.exception.message=~"(?i).*(flagd|flagservice|ofrep).*"}',
+        '{event.exception.stacktrace=~"(?i).*(flagd|flagservice|ofrep).*"}',
     ],
 )
 def test_no_flag_spans_in_tempo(window: tuple[int, int, list[str]], traceql: str) -> None:

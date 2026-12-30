@@ -50,6 +50,7 @@ cluster metrics Prometheus scrapes itself.
 | Traces | flagd's own spans (`resolveBoolean`, `flagd.evaluation.v2.Service/*`) | drop spans of service `flagd*` |
 | Traces | client calls to flagd; frontend-proxy span `router flagservice egress` | drop spans named `flagd.*`, `*flagservice*`, `*ofrep*` or with `rpc.service=flagd.*` |
 | Traces | client and proxy spans that call flagd (cart, checkout, load-generator, frontend-web, frontend-proxy); some URLs include a flag key | drop spans whose `server.address`, `url.full`, `http.url`, `http.host`, `net.peer.name`, `upstream_cluster` or `upstream_cluster.name` matches `flagd\|flagservice\|ofrep` |
+| Traces | failed calls to flagd, such as payment's DNS lookup while the cluster starts (`getaddrinfo EAI_AGAIN flagd`) | drop spans whose `dns.error_message` or status message matches `flagd\|flagservice\|ofrep`, and span events whose `exception.message` or `exception.stacktrace` does |
 | Traces | span events `feature_flag.evaluation` and `feature_flag` with key and variant | drop span events named `feature_flag*` |
 | Traces | attributes `feature_flag.*`, `demo.feature_flag.*` | delete matching keys |
 | Logs | flagd and flagd-ui logs, including its init container printing the flag file | drop records of service or deployment `flagd*` |
@@ -70,7 +71,8 @@ so that filters dropping everything cannot pass.
 
 Notes on changing these rules:
 
-- Data stored before a rule changes stays until retention expires (Prometheus 2 days in dev).
+- Data stored before a rule changes stays until retention expires (in dev, 2 days in
+  Prometheus and Loki, 24 h in Tempo).
   Recording rules with 5-minute windows keep producing flagd series for up to 5 minutes after
   a relabeling change. Check a fix with queries that start after that.
 - Helm replaces lists instead of merging them, so the kubelet relabelings repeat the chart's
