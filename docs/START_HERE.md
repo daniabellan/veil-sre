@@ -14,7 +14,7 @@ Map of this repo's working docs. Open this first in Orca.
 
 ## Daily loop in Orca
 1. Pick an issue in Orca's GitHub panel → open a worktree from it (a child worktree if it needs unmerged work).
-2. Issues labelled `manual-zone` are written by the human. Agents may only write tests and adapters around them.
+2. Issues labelled `manual-zone` need the human's approval of the design before agents write code there (see `CLAUDE.md`).
 3. Max 2 agents writing code in parallel. A fresh agent reviews each PR; run `make check`.
 4. The human approves every push and PR, then merges. Remove the worktree after the merge.
 
