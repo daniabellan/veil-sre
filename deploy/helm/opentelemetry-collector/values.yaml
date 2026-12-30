@@ -68,9 +68,15 @@ config:
           - IsMatch(attributes["net.peer.name"], "(?i)flagd|flagservice|ofrep")
           - IsMatch(attributes["upstream_cluster"], "(?i)flagd|flagservice|ofrep")
           - IsMatch(attributes["upstream_cluster.name"], "(?i)flagd|flagservice|ofrep")
+          # Failed calls to flagd, such as a DNS lookup while the cluster starts
+          # ("getaddrinfo EAI_AGAIN flagd").
+          - IsMatch(attributes["dns.error_message"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(status.message, "(?i)flagd|flagservice|ofrep")
         spanevent:
           # "feature_flag.evaluation" (OpenFeature hooks) and "feature_flag" (recommendation).
           - IsMatch(name, "^feature_flag")
+          - IsMatch(attributes["exception.message"], "(?i)flagd|flagservice|ofrep")
+          - IsMatch(attributes["exception.stacktrace"], "(?i)flagd|flagservice|ofrep")
       logs:
         log_record:
           - IsMatch(resource.attributes["service.name"], "^flagd")
