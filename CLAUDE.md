@@ -23,9 +23,17 @@ human in the loop, measurable privacy (canary leaks must be 0).
 - `make cluster-up` / `make cluster-down` — reproducible kind cluster with the observability stack
 - `make eval` — run the evaluation harness and write results to `results/`
 
-## Manual zones (human-written first)
-Do NOT create or modify files under these paths unless the human explicitly asks in the
-current session. You may write tests for them and propose changes in the PR description.
+## Manual zones (the human decides the design)
+Agents write all code, these paths included. What the human owns here is the design: the
+rules, thresholds, definitions and schemas, and the reasons behind them.
+- Before creating or modifying a file under these paths, present the design decisions and get
+  the human's explicit approval in the current session. Without it, write only tests.
+- Bring each decision with its options and let the human reason about it before giving your
+  recommendation and its trade-offs: the human must be able to defend every choice.
+- Record the decisions and their reasons in the PR description, or in an ADR in `docs/` when
+  they outlive one PR. A later change that alters an approved decision needs approval again.
+
+Paths:
 - `src/veil/agent/loop.py` — the agent loop
 - `src/veil/router/` — routing policy
 - `src/veil/gate/detectors/` — deterministic secret and PII detectors
